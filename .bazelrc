@@ -1,0 +1,14 @@
+# Local overrides (gitignored), e.g. to build against a local checkout of the SDK (README.md)
+try-import %workspace%/.bazelrc.user
+
+common --enable_platform_specific_config
+# The SDK isolates its crate universe; the flag must be set by the root module
+common --experimental_isolated_extension_usages
+
+# Host C/C++ (flatc of the SDK) with clang
+build:linux --repo_env=CC=clang
+
+# Clippy of the clippy tests fails on any warning
+build --@rules_rust//rust/settings:clippy_flags=-Dwarnings
+
+test --test_output=errors

@@ -1,0 +1,108 @@
+module(
+    name = "dbdcx_snowflake",
+    version = "0.1.0",
+)
+
+# The SDK, pinned to a commit. To build against a local checkout, see README.md.
+bazel_dep(name = "dbdcx", version = "0.1.0")
+git_override(
+    module_name = "dbdcx",
+    commit = "113d6174801d6ac8f5ac855105aa4f85b9eeca72",
+    remote = "https://github.com/dbdcx/dbdc-extension-sdk.git",
+)
+
+bazel_dep(name = "rules_rust", version = "0.75.0")
+
+# Bazel takes overrides and Rust toolchains only from the root module, so the next two blocks repeat those of the SDK's
+# MODULE.bazel and must be updated with it.
+
+# rules_rust parses wasm32-wasip1-threads with the system "threads"; the patch parses it like wasm32-wasip1
+single_version_override(
+    module_name = "rules_rust",
+    patch_strip = 1,
+    patches = ["//bazel/patches:rules_rust_wasip1_threads.patch"],
+    version = "0.75.0",
+)
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2024",
+    extra_target_triples = ["wasm32-wasip1-threads"],
+    # Hashes of the Linux x86_64 archives; Bazel prints the missing ones for other hosts
+    sha256s = {
+        "cargo-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "f0a81f7ea2e3238e85fadb3b9f5bc03111ed368697a04dd350567f6ed836d638",
+        "clippy-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "b52b5e99cefde12a46f861c39f335a4fc441e5c56bddf1f4884536ebf29a6fd7",
+        "llvm-tools-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "0b5daa0ac9606041741552495a5bd8824623afe723a05d7f5deb657264c696bd",
+        "rust-std-1.100.1-wasm32-wasip1-threads.tar.xz": "b6db019e62a8a68d7a2a248d99ada147c5b1d70a7ba1dffeb7790beb3a8a9f0e",
+        "rust-std-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1",
+        "rustc-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e",
+    },
+    versions = ["1.100.1"],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all")
+
+# Crates that the extension uses besides the SDK. Arrow is not one of them: extensions use the Arrow crates that dbdcx
+# re-exports, so their batches have the types of its API. After editing a spec: CARGO_BAZEL_REPIN=1 bazel build //...
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+
+# The JSON of the protocol
+crate.spec(
+    features = ["derive"],
+    package = "serde",
+    version = "1",
+)
+crate.spec(
+    features = ["raw_value"],
+    package = "serde_json",
+    version = "1",
+)
+
+# The first rows of a result are Base64 in the JSON, requests have ids
+crate.spec(
+    package = "base64",
+    version = "0.22",
+)
+crate.spec(
+    features = ["v4"],
+    package = "uuid",
+    version = "1",
+)
+
+# Compressed chunks, in pure Rust
+crate.spec(
+    default_features = False,
+    features = ["rust_backend"],
+    package = "flate2",
+    version = "1",
+)
+crate.from_specs(
+    name = "crates",
+    cargo_lockfile = "//:Cargo.lock",
+    supported_platform_triples = [
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "wasm32-wasip1-threads",
+    ],
+)
+use_repo(crate, "crates")
+
+# fakesnow, the Snowflake of the tests: a Python of its own and locked packages. After editing requirements.in:
+# uv pip compile tests/fakesnow/requirements.in --universal --python-version 3.13 --generate-hashes --no-header \
+#     --no-annotate -o tests/fakesnow/requirements.txt
+bazel_dep(name = "rules_python", version = "2.5.2")
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.defaults(python_version = "3.13")
+python.toolchain(python_version = "3.13")
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "pip",
+    python_version = "3.13",
+    requirements_lock = "//tests/fakesnow:requirements.txt",
+)
+use_repo(pip, "pip")

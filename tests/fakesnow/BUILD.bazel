@@ -1,0 +1,18 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+
+exports_files(["requirements.txt"])
+
+# fakesnow as a process of the tests
+py_binary(
+    name = "server",
+    testonly = True,
+    srcs = ["server.py"],
+    legacy_create_init = 0,
+    visibility = ["//visibility:public"],
+    deps = [
+        "@pip//fakesnow",
+        "@pip//snowflake_connector_python",
+        "@pip//starlette",
+        "@pip//uvicorn",
+    ],
+)

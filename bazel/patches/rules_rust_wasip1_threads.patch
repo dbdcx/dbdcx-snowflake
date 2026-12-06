@@ -1,0 +1,18 @@
+--- a/rust/platform/triple.bzl
++++ b/rust/platform/triple.bzl
+@@ -32,6 +32,15 @@
+             abi = None,
+             str = trip,
+         )
++    elif triple == "wasm32-wasip1-threads":
++        # The system of wasm32-wasip1-threads is wasip1, not "threads"
++        return struct(
++            arch = "wasm32",
++            vendor = "wasip1",
++            system = "wasip1",
++            abi = None,
++            str = triple,
++        )
+     elif triple == "wasm32v1-none":
+         return struct(
+             arch = "wasm32",

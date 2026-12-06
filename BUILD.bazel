@@ -1,0 +1,111 @@
+load("@dbdcx//bazel:defs.bzl", "clippy_test", "dbdcx_rust", "rustfmt_test")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+exports_files([
+    "Cargo.lock",
+    "rustfmt.toml",
+])
+
+DEPS = [
+    "@crates//:base64",
+    "@crates//:flate2",
+    "@crates//:serde",
+    "@crates//:serde_json",
+    "@crates//:uuid",
+]
+
+# The extension: snowflake.wasm
+dbdcx_rust(
+    name = "snowflake",
+    srcs = glob(["src/**/*.rs"]),
+    deps = DEPS,
+)
+
+TEST_DEPS = [
+    "@dbdcx//packages/dbdcx-rust:dbdcx",
+    "@dbdcx//packages/dbdcx-test-core:dbdcx_test_core",
+    "@dbdcx//packages/dbdcx-test-native:dbdcx_test_native",
+]
+
+# The extension on the native test host of the SDK, against scripted responses
+rust_test(
+    name = "query_test",
+    srcs = [
+        "tests/common.rs",
+        "tests/query.rs",
+    ],
+    crate_root = "tests/query.rs",
+    data = [":snowflake"],
+    env = {"SNOWFLAKE_WASM": "$(rootpath :snowflake)"},
+    deps = TEST_DEPS + [
+        "@crates//:base64",
+        "@crates//:flate2",
+        "@crates//:serde_json",
+    ],
+)
+
+# The same against fakesnow
+rust_test(
+    name = "fakesnow_test",
+    srcs = [
+        "tests/cases.rs",
+        "tests/common.rs",
+        "tests/fakesnow.rs",
+    ],
+    crate_root = "tests/fakesnow.rs",
+    data = [
+        ":snowflake",
+        "//tests/fakesnow:server",
+    ],
+    env = {
+        "FAKESNOW": "$(rootpath //tests/fakesnow:server)",
+        "SNOWFLAKE_WASM": "$(rootpath :snowflake)",
+    },
+    deps = TEST_DEPS,
+)
+
+# The same against a Snowflake account, only on request (README.md)
+rust_test(
+    name = "live_test",
+    srcs = [
+        "tests/cases.rs",
+        "tests/common.rs",
+        "tests/live.rs",
+    ],
+    crate_root = "tests/live.rs",
+    data = [":snowflake"],
+    env = {"SNOWFLAKE_WASM": "$(rootpath :snowflake)"},
+    env_inherit = [
+        "SNOWFLAKE_ACCOUNT_URL",
+        "SNOWFLAKE_TOKEN",
+        "SNOWFLAKE_USER",
+        "SNOWFLAKE_WAREHOUSE",
+    ],
+    tags = [
+        "external",
+        "manual",
+        "requires-network",
+    ],
+    deps = TEST_DEPS,
+)
+
+# Not the default `**`, which follows the bazel-* links at the root
+rustfmt_test(srcs = glob([
+    "src/**/*.rs",
+    "tests/**/*.rs",
+]))
+
+# The sources as a native library, only for clippy
+rust_library(
+    name = "snowflake_native",
+    testonly = True,
+    srcs = glob(["src/**/*.rs"]),
+    deps = DEPS + ["@dbdcx//packages/dbdcx-rust:dbdcx"],
+)
+
+clippy_test(deps = [
+    ":fakesnow_test",
+    ":live_test",
+    ":query_test",
+    ":snowflake_native",
+])

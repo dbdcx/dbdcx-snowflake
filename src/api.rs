@@ -1,0 +1,318 @@
+//! The protocol of the Snowflake drivers: a login returns a session, queries of the session return their result as Arrow.
+//!
+//! Snowflake does not document it. This client follows https://github.com/snowflakedb/gosnowflake, version 2.4.0
+//! (`auth.go`, `restful.go`, `chunk_downloader.go`).
+
+use std::collections::BTreeMap;
+
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
+use dbdcx::Error;
+use dbdcx::arrow_buffer::Buffer;
+use dbdcx::functions::{HostContext, Metadata};
+use dbdcx::worker::http::{Request, Response};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use serde_json::value::RawValue;
+use uuid::Uuid;
+
+use crate::part::PartReader;
+use crate::types::Column;
+
+/// The type of the secret with the fields `user` and `token`, a programmatic access token.
+const SECRET_TYPE: &str = "token";
+/// The driver that the login names. Snowflake chooses the format of results by it, and only known drivers get Arrow.
+/// `APPLICATION` and the user agent say what this client is.
+const CLIENT: (&str, &str) = ("Go", "2.4.0");
+const APPLICATION: &str = "dbdcx_snowflake";
+const USER_AGENT: &str = "dbdcx-snowflake/0.1.0";
+/// The most MB of a chunk before its compression, the smallest value that Snowflake allows (default 160). Responses are
+/// limited to 16 MiB (worker contract).
+const CHUNK_MB: u32 = 16;
+/// The query still runs, ask `getResultUrl`
+const IN_PROGRESS: [&str; 2] = ["333333", "333334"];
+const STATEMENT_TYPE_SELECT: i64 = 0x1000;
+
+/// The account, the secret and the context of sessions, from the settings of the call.
+pub struct Connection {
+    url: String,
+    secret: u32,
+    /// The parameters of the login with the warehouse, database, schema and role
+    context: Vec<(&'static str, String)>,
+}
+
+/// The token of a session, good for about an hour.
+#[derive(Deserialize)]
+struct Session {
+    token: String,
+}
+
+/// What every response contains. The data depends on the outcome.
+#[derive(Deserialize)]
+struct Envelope<'a> {
+    #[serde(borrow)]
+    data: Option<&'a RawValue>,
+    code: Option<String>,
+    message: Option<String>,
+    #[serde(default)]
+    success: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InProgress {
+    get_result_url: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueryRequest<'a> {
+    sql_text: &'a str,
+    async_exec: bool,
+    sequence_id: u64,
+    is_internal: bool,
+    describe_only: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QueryData {
+    rowtype: Vec<Column>,
+    statement_type_id: Option<i64>,
+    query_result_format: Option<String>,
+    total: Option<u64>,
+    rowset_base64: Option<String>,
+    chunks: Option<Vec<Chunk>>,
+    chunk_headers: Option<BTreeMap<String, String>>,
+    qrmk: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Chunk {
+    url: String,
+    row_count: u64,
+}
+
+/// The result of a query: its first rows, and the rest in chunks on the storage of the cloud.
+pub struct QueryResult {
+    pub columns: Vec<Column>,
+    /// The rows of every part
+    pub part_rows: Vec<u64>,
+    /// Part 0, an Arrow stream
+    first: Buffer,
+    /// The parts after it
+    chunks: Vec<Chunk>,
+    chunk_headers: Vec<(String, String)>,
+}
+
+impl Connection {
+    pub fn new(metadata: &Metadata) -> Result<Self, Error> {
+        let url = metadata
+            .setting_string("account_url")
+            .ok_or("set snowflake.account_url, e.g. https://myorg-myaccount.snowflakecomputing.com")?;
+        let secret = metadata
+            .secret(SECRET_TYPE)
+            .ok_or("the call has no secret of type snowflake.token")?;
+        let context = [
+            ("warehouse", "warehouse"),
+            ("database", "databaseName"),
+            ("schema", "schemaName"),
+            ("role", "roleName"),
+        ];
+        let context = context
+            .into_iter()
+            .filter_map(|(setting, parameter)| Some((parameter, metadata.setting_string(setting)?)));
+        Ok(Self {
+            url: url.trim_end_matches('/').to_owned(),
+            secret,
+            context: context.collect(),
+        })
+    }
+
+    /// The columns of a query, without running it. Other statements are an error.
+    pub async fn describe(&self, sql: &str, cx: &HostContext) -> Result<Vec<Column>, Error> {
+        let data = self.execute(sql, true, cx).await?;
+        if data.statement_type_id != Some(STATEMENT_TYPE_SELECT) {
+            return Err(Error::new("only SELECT statements can be queried"));
+        }
+        Ok(data.rowtype)
+    }
+
+    /// Runs a query to its end.
+    pub async fn query(&self, sql: &str, cx: &HostContext) -> Result<QueryResult, Error> {
+        let data = self.execute(sql, false, cx).await?;
+        if data.query_result_format.as_deref() != Some("arrow") {
+            return Err(Error::new("Snowflake did not return the result as Arrow"));
+        }
+        let first = BASE64_STANDARD
+            .decode(data.rowset_base64.unwrap_or_default())
+            .map_err(|e| Error::new(format!("the first rows are not Base64: {e}")))?;
+        let chunks = data.chunks.unwrap_or_default();
+        let chunk_rows = chunks.iter().map(|chunk| chunk.row_count);
+        let first_rows = data
+            .total
+            .and_then(|total| total.checked_sub(chunk_rows.clone().sum()))
+            .ok_or("the chunks have more rows than the result")?;
+        let mut chunk_headers: Vec<_> = data.chunk_headers.unwrap_or_default().into_iter().collect();
+        if let (true, Some(key)) = (chunk_headers.is_empty(), data.qrmk) {
+            let header = |name: &str, value: String| (format!("x-amz-server-side-encryption-customer-{name}"), value);
+            chunk_headers = vec![header("algorithm", "AES256".into()), header("key", key)];
+        }
+        Ok(QueryResult {
+            columns: data.rowtype,
+            part_rows: std::iter::once(first_rows).chain(chunk_rows).collect(),
+            first: first.into(),
+            chunks,
+            chunk_headers,
+        })
+    }
+
+    /// Runs a statement, or only describes it, in a session of its own.
+    async fn execute(&self, sql: &str, describe_only: bool, cx: &HostContext) -> Result<QueryData, Error> {
+        let session = self.login(cx).await?;
+        let data = self.execute_in(&session, sql, describe_only, cx).await;
+        // Chunks are downloaded without the session. If closing fails, Snowflake ends the session later
+        let _ = cx
+            .http(self.post("/session", &[("delete", "true")], Some(&session)))
+            .await;
+        data
+    }
+
+    async fn login(&self, cx: &HostContext) -> Result<Session, Error> {
+        let context: Vec<_> = self
+            .context
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+            .collect();
+        let mut request = self.post("/session/v1/login-request", &context, None);
+        let secret = |field: &str| cx.read_secret(self.secret, field, &request.url);
+        let host = self.url.split_once("://").map_or(self.url.as_str(), |(_, host)| host);
+        let (client, version) = CLIENT;
+        let body = json!({"data": {
+            "CLIENT_APP_ID": client,
+            "CLIENT_APP_VERSION": version,
+            "CLIENT_ENVIRONMENT": {"APPLICATION": APPLICATION},
+            "ACCOUNT_NAME": host.split(['.', ':', '/']).next(),
+            "AUTHENTICATOR": "PROGRAMMATIC_ACCESS_TOKEN",
+            "LOGIN_NAME": secret("user")?,
+            "TOKEN": secret("token")?,
+            "SESSION_PARAMETERS": {"CLIENT_RESULT_CHUNK_SIZE": CHUNK_MB},
+        }});
+        request.body = body.to_string().into_bytes();
+        let response = cx.http(request).await?;
+        data(&response, &envelope(&response)?)
+    }
+
+    async fn execute_in(
+        &self,
+        session: &Session,
+        sql: &str,
+        describe_only: bool,
+        cx: &HostContext,
+    ) -> Result<QueryData, Error> {
+        let body = QueryRequest {
+            sql_text: sql,
+            async_exec: false,
+            sequence_id: 1,
+            is_internal: false,
+            describe_only,
+        };
+        let mut request = self.post("/queries/v1/query-request", &[], Some(session));
+        request.body = serde_json::to_vec(&body).map_err(|e| Error::new(e.to_string()))?;
+        loop {
+            let response = cx.http(request).await?;
+            let envelope = envelope(&response)?;
+            if !envelope.code.as_deref().is_some_and(|code| IN_PROGRESS.contains(&code)) {
+                return data(&response, &envelope);
+            }
+            // Snowflake holds the request until the query is done or some time passed, so the driver does not wait
+            // between requests either
+            let in_progress: InProgress = parse(envelope.data)?;
+            request = self.request(
+                "GET",
+                format!("{}{}", self.url, in_progress.get_result_url),
+                Some(session),
+            );
+        }
+    }
+
+    fn post(&self, path: &str, parameters: &[(&str, &str)], session: Option<&Session>) -> Request {
+        let mut url = format!(
+            "{}{path}?requestId={}&request_guid={}",
+            self.url,
+            Uuid::new_v4(),
+            Uuid::new_v4()
+        );
+        for (name, value) in parameters {
+            url.push_str(&format!("&{name}={}", percent_encode(value)));
+        }
+        self.request("POST", url, session)
+    }
+
+    fn request(&self, method: &str, url: String, session: Option<&Session>) -> Request {
+        let mut request = Request::get(url);
+        request.method = method.into();
+        request.headers = vec![
+            ("Accept".into(), "application/snowflake".into()),
+            ("Content-Type".into(), "application/json".into()),
+            ("User-Agent".into(), USER_AGENT.into()),
+        ];
+        if let Some(Session { token }) = session {
+            let authorization = format!("Snowflake Token=\"{token}\"");
+            request.headers.push(("Authorization".into(), authorization));
+        }
+        request
+    }
+}
+
+impl QueryResult {
+    /// Opens a part of the result. Parts after the first are downloaded.
+    pub async fn part(&self, part: usize, cx: &HostContext) -> Result<PartReader, Error> {
+        let Some(chunk) = part.checked_sub(1).and_then(|chunk| self.chunks.get(chunk)) else {
+            return Ok(PartReader::new(self.first.clone(), None));
+        };
+        // The URL is signed: no credentials of the session, only the headers that came with it
+        let mut request = Request::get(&chunk.url);
+        request.headers.clone_from(&self.chunk_headers);
+        request.headers.push(("Accept-Encoding".into(), "gzip".into()));
+        let response = cx.http_stream(request).await?;
+        if response.status != 200 {
+            let status = response.status;
+            return Err(Error::new(format!("downloading part {part} failed with HTTP {status}")));
+        }
+        Ok(PartReader::new(Buffer::default(), Some(response)))
+    }
+}
+
+fn percent_encode(value: &str) -> String {
+    let encode = |byte: u8| match byte {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => char::from(byte).to_string(),
+        _ => format!("%{byte:02X}"),
+    };
+    value.bytes().map(encode).collect()
+}
+
+fn envelope(response: &Response) -> Result<Envelope<'_>, Error> {
+    serde_json::from_slice(&response.body).map_err(|_| {
+        Error::new(format!(
+            "unexpected response of Snowflake with HTTP {}",
+            response.status
+        ))
+    })
+}
+
+/// The data of a successful response, or the error that Snowflake describes in it.
+fn data<'a, T: Deserialize<'a>>(response: &Response, envelope: &Envelope<'a>) -> Result<T, Error> {
+    if response.status == 200 && envelope.success {
+        return parse(envelope.data);
+    }
+    let code = envelope.code.as_deref().unwrap_or("without a code");
+    let message = envelope.message.as_deref().unwrap_or("no message");
+    Err(Error::new(format!("Snowflake error {code}: {message}")))
+}
+
+fn parse<'a, T: Deserialize<'a>>(data: Option<&'a RawValue>) -> Result<T, Error> {
+    let data = data.ok_or("a response of Snowflake has no data")?;
+    serde_json::from_str(data.get()).map_err(|e| Error::new(format!("unexpected response of Snowflake: {e}")))
+}
