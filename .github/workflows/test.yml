@@ -1,0 +1,41 @@
+name: Test
+
+on:
+    push:
+        branches:
+            - 'main'
+    pull_request:
+        branches:
+            - 'main'
+
+permissions:
+    contents: read
+
+jobs:
+    test:
+        name: Test
+        # The WebKit of the SDK's browser tests is the build for Ubuntu 26.04
+        runs-on: ubuntu-26.04
+        steps:
+            - uses: actions/checkout@v5
+
+            - name: Update the package lists
+              run: sudo apt-get update
+
+            # Host C/C++ (flatc of the SDK) builds with clang (.bazelrc)
+            - name: Install clang
+              run: sudo apt-get install -y clang lld
+
+            # The commit of the SDK in MODULE.bazel, update both together
+            - uses: dbdcx/dbdc-extension-sdk/.github/actions/install-webkit-libraries@113d6174801d6ac8f5ac855105aa4f85b9eeca72
+
+            # Bazelisk reads .bazelversion; MODULE.bazel pins the toolchains, Python and the browsers
+            - uses: bazel-contrib/setup-bazel@0.15.0
+              with:
+                  bazelisk-cache: true
+                  disk-cache: ${{ github.workflow }}
+                  repository-cache: true
+
+            # fakesnow, scripted responses, Chromium, Firefox and WebKit, rustfmt and clippy; not live_test, which is manual
+            - name: Test
+              run: bazel test //...
