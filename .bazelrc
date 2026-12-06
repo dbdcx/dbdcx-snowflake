@@ -1,4 +1,4 @@
-# Local overrides (gitignored), e.g. to build against a local checkout of the SDK (README.md)
+# Local overrides (gitignored), e.g. to build against a local checkout of the SDK (docs/snowflake.md)
 try-import %workspace%/.bazelrc.user
 
 common --enable_platform_specific_config

@@ -72,7 +72,7 @@ dbdcx_browser_test(
     server = "//tests/fakesnow:server",
 )
 
-# The same against a Snowflake account, only on request (README.md)
+# The same against a Snowflake account, only on request (docs/snowflake.md)
 rust_test(
     name = "live_test",
     srcs = [

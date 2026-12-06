@@ -1,7 +1,7 @@
 //! The table function `query(sql)`: runs a query in Snowflake and returns its result.
 //!
 //! Planning asks Snowflake for the columns of the query without running it. Execution runs the query and downloads the
-//! parts of its result in parallel, as Arrow. README.md has the settings and the secret.
+//! parts of its result in parallel, as Arrow. docs/snowflake.md has the settings and the secret.
 
 #![forbid(unsafe_code)]
 

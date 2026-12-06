@@ -3,7 +3,7 @@ module(
     version = "0.1.0",
 )
 
-# The SDK, pinned to a commit. To build against a local checkout, see README.md.
+# The SDK, pinned to a commit. To build against a local checkout, see docs/snowflake.md.
 bazel_dep(name = "dbdcx", version = "0.1.0")
 git_override(
     module_name = "dbdcx",

@@ -1,5 +1,5 @@
 //! `query(sql)` against a Snowflake account. Not part of `bazel test //...`: it needs an account and uses its warehouse.
-//! README.md says how to run it.
+//! docs/snowflake.md says how to run it.
 
 mod cases;
 mod common;
@@ -56,7 +56,7 @@ impl Account {
 }
 
 fn variable(name: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| panic!("set {name}, see README.md"))
+    std::env::var(name).unwrap_or_else(|_| panic!("set {name}, see docs/snowflake.md"))
 }
 
 #[test]

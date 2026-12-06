@@ -1,0 +1,87 @@
+# snowflake
+
+A [dbdcx](https://github.com/dbdcx/dbdc-extension-sdk) extension that queries Snowflake. The table function `query(sql)`
+runs a `SELECT` statement in Snowflake and returns its result:
+
+1. Planning asks Snowflake for the columns of the statement, without running it. Other statements are refused here.
+2. Execution runs the statement and waits for its end.
+3. The result arrives as Arrow: the first rows in the response, the rest in chunks of at most 16 MB on the storage of the
+   cloud. Up to 10 chunks are downloaded at the same time, like in the Go driver, and decoded while they arrive, on as many
+   instances as the host runs.
+
+It speaks the protocol of the Snowflake drivers, like the
+[Go driver](https://github.com/snowflakedb/gosnowflake), because that returns Arrow. The documented SQL API returns JSON.
+
+## Configuration
+
+| Setting | |
+| --- | --- |
+| `account_url` | Required, e.g. `https://myorg-myaccount.snowflakecomputing.com` |
+| `warehouse`, `database`, `schema`, `role` | Optional, by default those of the user |
+
+The login needs a secret of type `token` with the fields `user` and `token`, a
+[programmatic access token](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens). The protocol has the
+token in the body of a request, so the extension reads it: the type and the secret must be `readable`, and the scope of
+the secret must contain `account_url`. The token is sent only with the login.
+
+The host has to grant the origin of `account_url` and that of the storage where Snowflake keeps results of the account,
+which `SELECT SYSTEM$ALLOWLIST()` lists as `STAGE`.
+
+## Types
+
+| Snowflake | Output |
+| --- | --- |
+| NUMBER | Numeric with the same precision and scale |
+| FLOAT, BOOLEAN, VARCHAR, BINARY, DATE | Double, Bool, Varchar, Bytea, Date |
+| TIME, TIMESTAMP_NTZ | Time, Timestamp, rounded down to microseconds |
+| TIMESTAMP_LTZ, TIMESTAMP_TZ | TimestampTZ, rounded down to microseconds; the offset of TIMESTAMP_TZ is lost |
+| VARIANT, OBJECT, ARRAY | JSON |
+
+Other types are an error: cast them in the query.
+
+## Limits
+
+- The extension has not run against a Snowflake account yet, only against fakesnow and scripted responses.
+- In a browser, the account and the storage must allow the origin of the page (CORS). The fakesnow of the tests does;
+  whether Snowflake does for logins and queries is not known.
+- Snowflake does not document the protocol. The login names the Go driver, because the format of results depends on it.
+- A query that runs longer than its session token, about an hour, fails: sessions are not renewed.
+- A canceled query keeps running in Snowflake: extensions cannot send requests while they are canceled.
+- The module has no `dbdcx-manifest` section yet, the SDK has no tool to embed it.
+
+## Build and test
+
+`bazel build //:snowflake` builds `bazel-bin/snowflake.wasm`. `bazel test //...` runs it on the native and the browser
+test host of the SDK, with rustfmt and clippy. `bazel run @dbdcx//bazel:rustfmt` formats the code.
+
+- `fakesnow_test` queries [fakesnow](https://github.com/tekumara/fakesnow), a Snowflake on DuckDB. Bazel brings Python and
+  the locked packages and starts the server.
+- `browser_test_chromium`, `browser_test_firefox` and `browser_test_webkit` query fakesnow from a browser, on the browser
+  test host of the SDK. WebKit needs libraries of the system, see `install-webkit-libraries` in the SDK.
+- `query_test` has scripted responses for what fakesnow does not do: chunks, slow queries, broken results.
+- `live_test` queries a Snowflake account. It runs only on request, uses the warehouse of the user and creates nothing:
+
+```
+export SNOWFLAKE_ACCOUNT_URL=https://myorg-myaccount.snowflakecomputing.com SNOWFLAKE_USER=JANE
+read -rs SNOWFLAKE_TOKEN && export SNOWFLAKE_TOKEN   # a programmatic access token
+export SNOWFLAKE_WAREHOUSE=WH                        # optional, by default that of the user
+bazel test //:live_test --test_output=all
+```
+
+### How this repository uses the SDK
+
+The SDK is the Bazel module `dbdcx`, pinned to a commit in `MODULE.bazel`. It brings the rule `dbdcx_rust`, the crate
+`dbdcx` with its Arrow crates, the test hosts and the lint tests. Bazel reads some things only from the root module, so
+this repository repeats them and has to update them with the pin:
+
+- the Rust toolchain and the patch of rules_rust (`MODULE.bazel`, `bazel/patches/`)
+- `.bazelversion`, and the flags of `.bazelrc`, e.g. for the isolated crates of the SDK
+- the commit of the action `install-webkit-libraries` (`.github/workflows/test.yml`)
+
+To change the SDK and the extension together, point Bazel to a local checkout in `.bazelrc.user`, which git ignores:
+
+```
+common --override_module=dbdcx=/absolute/path/to/dbdc-extension-sdk
+```
+
+Afterwards push the SDK, update `commit` in `MODULE.bazel` and in the workflow, and test without the override.
