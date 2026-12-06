@@ -1,4 +1,4 @@
-load("@dbdcx//bazel:defs.bzl", "clippy_test", "dbdcx_rust", "rustfmt_test")
+load("@dbdcx//bazel:defs.bzl", "clippy_test", "dbdcx_browser_test", "dbdcx_rust", "rustfmt_test")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
 exports_files([
@@ -62,6 +62,14 @@ rust_test(
         "SNOWFLAKE_WASM": "$(rootpath :snowflake)",
     },
     deps = TEST_DEPS,
+)
+
+# The same in browsers: browser_test_chromium, browser_test_firefox and browser_test_webkit
+dbdcx_browser_test(
+    name = "browser_test",
+    srcs = ["tests/browser.mjs"],
+    extension = ":snowflake",
+    server = "//tests/fakesnow:server",
 )
 
 # The same against a Snowflake account, only on request (README.md)

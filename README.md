@@ -42,6 +42,8 @@ Other types are an error: cast them in the query.
 ## Limits
 
 - The extension has not run against a Snowflake account yet, only against fakesnow and scripted responses.
+- In a browser, the account and the storage must allow the origin of the page (CORS). The fakesnow of the tests does;
+  whether Snowflake does for logins and queries is not known.
 - Snowflake does not document the protocol. The login names the Go driver, because the format of results depends on it.
 - A query that runs longer than its session token, about an hour, fails: sessions are not renewed.
 - A canceled query keeps running in Snowflake: extensions cannot send requests while they are canceled.
@@ -49,11 +51,13 @@ Other types are an error: cast them in the query.
 
 ## Build and test
 
-`bazel build //:snowflake` builds `bazel-bin/snowflake.wasm`. `bazel test //...` runs it on the native test host of the
-SDK, with rustfmt and clippy. `bazel run @dbdcx//bazel:rustfmt` formats the code.
+`bazel build //:snowflake` builds `bazel-bin/snowflake.wasm`. `bazel test //...` runs it on the native and the browser
+test host of the SDK, with rustfmt and clippy. `bazel run @dbdcx//bazel:rustfmt` formats the code.
 
 - `fakesnow_test` queries [fakesnow](https://github.com/tekumara/fakesnow), a Snowflake on DuckDB. Bazel brings Python and
   the locked packages and starts the server.
+- `browser_test_chromium`, `browser_test_firefox` and `browser_test_webkit` query fakesnow from a browser, on the browser
+  test host of the SDK. WebKit needs libraries of the system, see `install-webkit-libraries` in the SDK.
 - `query_test` has scripted responses for what fakesnow does not do: chunks, slow queries, broken results.
 - `live_test` queries a Snowflake account. It runs only on request, uses the warehouse of the user and creates nothing:
 
