@@ -14,22 +14,23 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dbdcx::Error;
 use dbdcx::arrow_schema::{Schema, SchemaRef};
-use dbdcx::functions::{Context, Description, HostContext, Metadata, Morsel, SourceFunction, StepOptions, Unit};
+use dbdcx::functions::{
+    BoxedWorkStep, Context, Description, Function, HostContext, LocalStepSetup, Metadata, Morsel, StepOptions, Unit,
+    WorkStep,
+};
 
 use api::{Connection, QueryResult};
 use types::Column;
 
 /// Parts in flight, like the Go driver. Each needs memory for some batches, and hosts limit the heap of the worker to
 /// 64 MiB.
-const MAX_PARALLELISM: u32 = 10;
+const MAX_DOWNLOADS: u32 = 10;
 /// Rows per output. Snowflake sends small integers in one byte that become decimals of 16 bytes, and an output must not
 /// exceed 16 MiB.
 const OUTPUT_ROWS: usize = 16 * 1024;
 
-struct Query;
-
-/// The result of a finished query whose parts are being downloaded.
-struct Download {
+/// A finished query whose parts are being downloaded.
+struct Query {
     result: QueryResult,
     schema: SchemaRef,
     next_part: AtomicUsize,
@@ -40,10 +41,7 @@ fn schema(columns: &[Column]) -> Result<Schema, Error> {
     Ok(Schema::new(fields))
 }
 
-impl SourceFunction for Query {
-    type GlobalState = Download;
-    type LocalState = ();
-
+impl Function for Query {
     async fn describe_call(metadata: &Metadata, cx: &HostContext) -> Result<Description, Error> {
         let sql = metadata.string_argument(0)?;
         let columns = Connection::new(metadata)?.describe(&sql, cx).await?;
@@ -54,7 +52,7 @@ impl SourceFunction for Query {
         })
     }
 
-    async fn prepare_global_state(metadata: &Metadata, cx: &HostContext) -> Result<Download, Error> {
+    async fn prepare_query(metadata: &Metadata, cx: &HostContext) -> Result<Self, Error> {
         let sql = metadata.string_argument(0)?;
         let planned = metadata.plan_data().ok_or("the call was not planned")?;
         let planned: Vec<Column> = serde_json::from_slice(planned).map_err(|e| Error::new(e.to_string()))?;
@@ -62,24 +60,39 @@ impl SourceFunction for Query {
         if result.columns != planned {
             return Err(Error::new("the columns of the query changed since it was planned"));
         }
-        Ok(Download {
+        Ok(Self {
             schema: Arc::new(schema(&planned)?),
             result,
             next_part: AtomicUsize::new(0),
         })
     }
 
-    fn options(download: &Download) -> StepOptions {
+    async fn begin_work(self, _: &HostContext) -> Result<Option<BoxedWorkStep>, Error> {
+        Ok(Some(self.boxed()))
+    }
+}
+
+impl WorkStep for Query {
+    /// Whether the local works: the host chooses how many locals there are, and those beyond the limit have nothing to do
+    type LocalState = bool;
+
+    fn options(&self) -> StepOptions {
         StepOptions::new("download")
-            .max_parallelism(MAX_PARALLELISM)
             .unit(Unit::Rows)
-            .estimate(download.result.part_rows.iter().sum())
+            .estimate(self.result.part_rows.iter().sum())
+    }
+
+    async fn prepare_local_state(&self, setup: &LocalStepSetup, _: &HostContext) -> Result<bool, Error> {
+        Ok(setup.index < MAX_DOWNLOADS)
     }
 
     /// Downloads one part and emits its rows.
-    async fn work(download: &Download, _: &mut (), cx: &mut Context) -> Result<Morsel, Error> {
-        let result = &download.result;
-        let part = download.next_part.fetch_add(1, Ordering::Relaxed);
+    async fn work(&self, works: &mut bool, cx: &mut Context) -> Result<Morsel, Error> {
+        if !*works {
+            return Ok(Morsel::Done);
+        }
+        let result = &self.result;
+        let part = self.next_part.fetch_add(1, Ordering::Relaxed);
         let Some(&expected_rows) = result.part_rows.get(part) else {
             return Ok(Morsel::Done);
         };
@@ -91,7 +104,7 @@ impl SourceFunction for Query {
         while let Some(batch) = reader.next_batch().await? {
             for offset in (0..batch.num_rows()).step_by(OUTPUT_ROWS) {
                 let slice = batch.slice(offset, OUTPUT_ROWS.min(batch.num_rows() - offset));
-                let output = types::convert(&slice, &result.columns, &download.schema)?;
+                let output = types::convert(&slice, &result.columns, &self.schema)?;
                 cx.emit_batch(&output).await?;
                 cx.progress(output.num_rows() as u64);
                 rows += output.num_rows() as u64;
@@ -107,5 +120,5 @@ impl SourceFunction for Query {
 }
 
 dbdcx::export! {
-    source "query" => Query,
+    table "query" => Query,
 }

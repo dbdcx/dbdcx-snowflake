@@ -26,8 +26,8 @@ const SECRET_TYPE: &str = "token";
 const CLIENT: (&str, &str) = ("Go", "2.4.0");
 const APPLICATION: &str = "dbdcx_snowflake";
 const USER_AGENT: &str = "dbdcx-snowflake/0.1.0";
-/// The most MB of a chunk before its compression, the smallest value that Snowflake allows (default 160). Responses are
-/// limited to 16 MiB (worker contract).
+/// The most MB of a chunk before its compression, the smallest value that Snowflake allows (default 160). Hosts may
+/// limit the size of responses.
 const CHUNK_MB: u32 = 16;
 /// The query still runs, ask `getResultUrl`
 const IN_PROGRESS: [&str; 2] = ["333333", "333334"];

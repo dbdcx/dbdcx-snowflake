@@ -7,7 +7,8 @@ runs a `SELECT` statement in Snowflake and returns its result:
 2. Execution runs the statement and waits for its end.
 3. The result arrives as Arrow: the first rows in the response, the rest in chunks of at most 16 MB on the storage of the
    cloud. Up to 10 chunks are downloaded at the same time, like in the Go driver, and decoded while they arrive, on as many
-   instances as the host runs.
+   instances as the host runs. The extension keeps this limit itself: if the host creates more locals, the others do
+   nothing.
 
 It speaks the protocol of the Snowflake drivers, like the
 [Go driver](https://github.com/snowflakedb/gosnowflake), because that returns Arrow. The documented SQL API returns JSON.
