@@ -52,7 +52,7 @@ impl Function for Query {
         })
     }
 
-    async fn prepare_operator(metadata: &Metadata, cx: &HostContext) -> Result<Self, Error> {
+    async fn prepare_executor(metadata: &Metadata, cx: &HostContext) -> Result<Self, Error> {
         let sql = metadata.string_argument(0)?;
         let planned = metadata.plan_data().ok_or("the call was not planned")?;
         let planned: Vec<Column> = serde_json::from_slice(planned).map_err(|e| Error::new(e.to_string()))?;
