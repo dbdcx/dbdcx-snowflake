@@ -7,7 +7,7 @@ use dbdcx::arrow_ipc::reader::StreamReader;
 use dbdcx_test_core::coroutine::{Options, Run};
 use dbdcx_test_core::functions::table_metadata;
 use dbdcx_test_core::{Result, Transport};
-use dbdcx_test_native::Worker;
+use dbdcx_test_native::Runtime;
 use dbdcx_test_native::pool::Pool;
 
 pub const USER: &str = "JANE";
@@ -40,21 +40,21 @@ pub fn run(
     credentials: Option<Credentials>,
 ) -> Result<Run> {
     let path = std::env::var_os("SNOWFLAKE_WASM").expect("SNOWFLAKE_WASM is set by bazel test");
-    let worker = Worker::load(&std::fs::read(path).unwrap()).unwrap();
+    let runtime = Runtime::load(&std::fs::read(path).unwrap()).unwrap();
     let mut secrets = vec![];
     if let Some(Credentials { scope, user, token }) = credentials {
         let fields = [("user", user), ("token", token)];
-        worker.secrets().lock().unwrap().bind(BINDING, scope, &fields);
+        runtime.secrets().lock().unwrap().bind(BINDING, scope, &fields);
         secrets.push(("token", BINDING));
     }
-    let pool = Pool::new(&worker, 2).unwrap();
+    let pool = Pool::new(&runtime, 2).unwrap();
     let options = Options {
         locals: 16,
         ..Options::default()
     };
     let metadata = table_metadata("query", &[sql], settings, &secrets)?;
     let run = pool.run(transport, &metadata, &options)?;
-    assert_eq!(worker.http().lock().unwrap().live(), 0, "every request was dropped");
+    assert_eq!(runtime.http().lock().unwrap().live(), 0, "every request was dropped");
     pool.release().unwrap();
     Ok(run)
 }

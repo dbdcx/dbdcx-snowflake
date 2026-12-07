@@ -8,7 +8,7 @@ use dbdcx::arrow_array::RecordBatch;
 use dbdcx::arrow_buffer::Buffer;
 use dbdcx::arrow_ipc::reader::StreamDecoder;
 use dbdcx::arrow_schema::ArrowError;
-use dbdcx::worker::http::ResponseStream;
+use dbdcx::runtime::http::ResponseStream;
 use flate2::write::GzDecoder;
 
 /// Compressed bytes that are decompressed at once. They become at most about 1000 times as many.

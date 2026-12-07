@@ -10,7 +10,7 @@ use base64::prelude::BASE64_STANDARD;
 use dbdcx::Error;
 use dbdcx::arrow_buffer::Buffer;
 use dbdcx::functions::{HostContext, Metadata};
-use dbdcx::worker::http::{Request, Response};
+use dbdcx::runtime::http::{Request, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use serde_json::value::RawValue;

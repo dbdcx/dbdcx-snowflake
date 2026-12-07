@@ -169,8 +169,8 @@ impl Transport for Snowflake {
 }
 
 fn header(request: &HttpRequest, name: &str) -> Option<String> {
-    let headers = request.header_list().unwrap();
-    headers.into_iter().find(|(n, _)| n == name).map(|(_, value)| value)
+    let mut headers = request.headers.iter();
+    headers.find(|(n, _)| n == name).map(|(_, value)| value.clone())
 }
 
 fn run(snowflake: &Snowflake, sql: &str) -> Result<Run> {

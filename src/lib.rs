@@ -22,7 +22,7 @@ use dbdcx::functions::{
 use api::{Connection, QueryResult};
 use types::Column;
 
-/// Parts in flight, like the Go driver. Each needs memory for some batches, and hosts limit the heap of the worker to
+/// Parts in flight, like the Go driver. Each needs memory for some batches, and hosts limit the heap of the runtime to
 /// 64 MiB.
 const MAX_DOWNLOADS: u32 = 10;
 /// Rows per output. Snowflake sends small integers in one byte that become decimals of 16 bytes, and an output must not
@@ -52,7 +52,7 @@ impl Function for Query {
         })
     }
 
-    async fn prepare_query(metadata: &Metadata, cx: &HostContext) -> Result<Self, Error> {
+    async fn prepare_operator(metadata: &Metadata, cx: &HostContext) -> Result<Self, Error> {
         let sql = metadata.string_argument(0)?;
         let planned = metadata.plan_data().ok_or("the call was not planned")?;
         let planned: Vec<Column> = serde_json::from_slice(planned).map_err(|e| Error::new(e.to_string()))?;

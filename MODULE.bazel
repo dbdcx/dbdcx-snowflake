@@ -7,7 +7,7 @@ module(
 bazel_dep(name = "dbdcx", version = "0.1.0")
 git_override(
     module_name = "dbdcx",
-    commit = "adbeba5b80f9d5d591c54bf09a7d928ade651198",
+    commit = "a7ad53c79505add9b360c89220825b1e9bb03bb6",
     remote = "https://github.com/dbdcx/dbdc-extension-sdk.git",
 )
 
