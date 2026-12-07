@@ -7,7 +7,7 @@ module(
 bazel_dep(name = "dbdcx", version = "0.1.0")
 git_override(
     module_name = "dbdcx",
-    commit = "52f8b6bbeaa2236052791ab10820f3793459a5df",
+    commit = "8b6677783701889f103d6e6a0e5f67d5d1f5fa7f",
     remote = "https://github.com/dbdcx/dbdc-extension-sdk.git",
 )
 
@@ -27,7 +27,7 @@ single_version_override(
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
     edition = "2024",
-    # The extension, and the host module of the browser tests
+    # The extension; its trampoline, and the host module of the browser tests
     extra_target_triples = [
         "wasm32-wasip1-threads",
         "wasm32-unknown-unknown",

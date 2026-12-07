@@ -28,7 +28,7 @@ jobs:
               run: sudo apt-get install -y clang lld
 
             # The commit of the SDK in MODULE.bazel, update both together
-            - uses: dbdcx/dbdc-extension-sdk/.github/actions/install-webkit-libraries@52f8b6bbeaa2236052791ab10820f3793459a5df
+            - uses: dbdcx/dbdc-extension-sdk/.github/actions/install-webkit-libraries@8b6677783701889f103d6e6a0e5f67d5d1f5fa7f
 
             # Bazelisk reads .bazelversion; MODULE.bazel pins the toolchains, Python and the browsers
             - uses: bazel-contrib/setup-bazel@0.15.0
