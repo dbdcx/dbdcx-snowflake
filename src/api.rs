@@ -17,7 +17,7 @@ use serde_json::value::RawValue;
 use uuid::Uuid;
 
 use crate::part::PartReader;
-use crate::types::{Column, RowType};
+use crate::types::Column;
 
 /// The type of the secret with the fields `user` and `token`, a programmatic access token.
 const SECRET_TYPE: &str = "token";
@@ -77,7 +77,7 @@ struct QueryRequest<'a> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct QueryData {
-    rowtype: Vec<RowType>,
+    rowtype: Vec<Column>,
     statement_type_id: Option<i64>,
     query_result_format: Option<String>,
     total: Option<u64>,
@@ -136,7 +136,7 @@ impl Connection {
         if data.statement_type_id != Some(STATEMENT_TYPE_SELECT) {
             return Err(Error::new("only SELECT statements can be queried"));
         }
-        Ok(data.rowtype.into_iter().map(Column::from).collect())
+        Ok(data.rowtype)
     }
 
     /// Runs a query to its end.
@@ -160,7 +160,7 @@ impl Connection {
             chunk_headers = vec![header("algorithm", "AES256".into()), header("key", key)];
         }
         Ok(QueryResult {
-            columns: data.rowtype.into_iter().map(Column::from).collect(),
+            columns: data.rowtype,
             part_rows: std::iter::once(first_rows).chain(chunk_rows).collect(),
             first: first.into(),
             chunks,
@@ -266,9 +266,8 @@ impl Connection {
     }
 }
 
-/// Where the rows of a part are. It goes to the task that reads them, with the serde of the SDK.
-#[derive(dbdcx::serde::Deserialize, dbdcx::serde::Serialize)]
-#[serde(crate = "dbdcx::serde")]
+/// Where the rows of a part are. It goes to the worker that reads them.
+#[derive(Deserialize, Serialize)]
 pub enum Source {
     /// An Arrow stream from the response of the query
     Inline(Vec<u8>),

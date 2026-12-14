@@ -9,7 +9,6 @@ exports_files([
 DEPS = [
     "@crates//:base64",
     "@crates//:flate2",
-    "@crates//:futures",
     "@crates//:serde",
     "@crates//:serde_json",
     "@crates//:uuid",

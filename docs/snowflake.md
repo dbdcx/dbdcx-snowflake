@@ -5,12 +5,12 @@ runs a `SELECT` statement in Snowflake and returns its result:
 
 1. Planning asks Snowflake for the columns of the statement, without running it. Other statements are refused here.
 2. Execution runs the statement and waits for its end.
-3. The result arrives as Arrow: the first rows in the response, the rest in chunks of at most 16 MB on the storage of the
-   cloud. Up to 10 chunks are downloaded at the same time, like in the Go driver, and decoded while they arrive. Each is a
-   task, so the host runs them on as many instances as it wants.
+3. The result arrives as Arrow: the first rows in the response, the rest in chunks of at most 16 MB on the storage of
+   the cloud. Up to 10 chunks are downloaded at the same time, like in the Go driver, and decoded while they arrive.
+   Each is a morsel of a task, so the host decides how many workers there are, and on which instances.
 
-It speaks the protocol of the Snowflake drivers, like the
-[Go driver](https://github.com/snowflakedb/gosnowflake), because that returns Arrow. The documented SQL API returns JSON.
+It speaks the protocol of the Snowflake drivers, like the [Go driver](https://github.com/snowflakedb/gosnowflake),
+because that returns Arrow. The documented SQL API returns JSON.
 
 ## Configuration
 
@@ -54,10 +54,10 @@ Other types are an error: cast them in the query.
 `bazel build //:snowflake` builds `bazel-bin/snowflake.wasm`. `bazel test //...` runs it on the native and the browser
 test host of the SDK, with rustfmt and clippy. `bazel run @dbdcx//bazel:rustfmt` formats the code.
 
-- `fakesnow_test` queries [fakesnow](https://github.com/tekumara/fakesnow), a Snowflake on DuckDB. Bazel brings Python and
-  the locked packages and starts the server.
-- `browser_test_chromium`, `browser_test_firefox` and `browser_test_webkit` query fakesnow from a browser, on the browser
-  test host of the SDK. WebKit needs libraries of the system, see `install-webkit-libraries` in the SDK.
+- `fakesnow_test` queries [fakesnow](https://github.com/tekumara/fakesnow), a Snowflake on DuckDB. Bazel brings Python
+  and the locked packages and starts the server.
+- `browser_test_chromium`, `browser_test_firefox` and `browser_test_webkit` query fakesnow from a browser, on the
+  browser test host of the SDK. WebKit needs libraries of the system, see `install-webkit-libraries` in the SDK.
 - `query_test` has scripted responses for what fakesnow does not do: chunks, slow queries, broken results.
 - `live_test` queries a Snowflake account. It runs only on request, uses the warehouse of the user and creates nothing:
 
