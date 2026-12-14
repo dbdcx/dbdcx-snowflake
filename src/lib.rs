@@ -90,7 +90,7 @@ async fn download(state: &Buffer, worker: &mut Worker) -> Result<Vec<u8>, Error>
             for offset in (0..batch.num_rows()).step_by(OUTPUT_ROWS) {
                 let slice = batch.slice(offset, OUTPUT_ROWS.min(batch.num_rows() - offset));
                 let output = types::convert(&slice, &columns, &schema)?;
-                worker.emit_batch(&output).await?;
+                worker.consume_output_batch(&output).await?;
                 worker.progress(output.num_rows() as u64);
                 rows += output.num_rows() as u64;
             }
