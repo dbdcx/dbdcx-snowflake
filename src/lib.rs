@@ -82,7 +82,7 @@ impl Function for Query {
 async fn download(state: &Buffer, worker: &mut Worker) -> Result<Vec<u8>, Error> {
     let (columns, headers): Downloads = from_json(state)?;
     let schema = Arc::new(schema(&columns)?);
-    while let Some(part) = worker.next_morsel().await? {
+    while let Some(part) = worker.take_morsel().await? {
         let (part, source, expected_rows): Part = from_json(&part)?;
         let mut reader = source.open(part, &headers, worker).await?;
         let mut rows = 0;
