@@ -4,8 +4,8 @@
 
 use dbdcx::arrow_array::RecordBatch;
 use dbdcx::arrow_ipc::reader::StreamReader;
-use dbdcx_test_core::coroutine::{Options, Run};
 use dbdcx_test_core::functions::table_metadata;
+use dbdcx_test_core::scheduler::{Options, Run};
 use dbdcx_test_core::{Result, Transport};
 use dbdcx_test_native::Runtime;
 use dbdcx_test_native::pool::Pool;
@@ -49,7 +49,7 @@ pub fn run(
     }
     let pool = Pool::new(&runtime, 2).unwrap();
     let options = Options {
-        locals: 16,
+        parallelism: 16,
         ..Options::default()
     };
     let metadata = table_metadata("query", &[sql], settings, &secrets)?;

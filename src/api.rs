@@ -17,7 +17,7 @@ use serde_json::value::RawValue;
 use uuid::Uuid;
 
 use crate::part::PartReader;
-use crate::types::Column;
+use crate::types::{Column, RowType};
 
 /// The type of the secret with the fields `user` and `token`, a programmatic access token.
 const SECRET_TYPE: &str = "token";
@@ -77,7 +77,7 @@ struct QueryRequest<'a> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct QueryData {
-    rowtype: Vec<Column>,
+    rowtype: Vec<RowType>,
     statement_type_id: Option<i64>,
     query_result_format: Option<String>,
     total: Option<u64>,
@@ -136,7 +136,7 @@ impl Connection {
         if data.statement_type_id != Some(STATEMENT_TYPE_SELECT) {
             return Err(Error::new("only SELECT statements can be queried"));
         }
-        Ok(data.rowtype)
+        Ok(data.rowtype.into_iter().map(Column::from).collect())
     }
 
     /// Runs a query to its end.
@@ -160,7 +160,7 @@ impl Connection {
             chunk_headers = vec![header("algorithm", "AES256".into()), header("key", key)];
         }
         Ok(QueryResult {
-            columns: data.rowtype,
+            columns: data.rowtype.into_iter().map(Column::from).collect(),
             part_rows: std::iter::once(first_rows).chain(chunk_rows).collect(),
             first: first.into(),
             chunks,
@@ -266,15 +266,46 @@ impl Connection {
     }
 }
 
+/// Where the rows of a part are. It goes to the task that reads them, with the serde of the SDK.
+#[derive(dbdcx::serde::Deserialize, dbdcx::serde::Serialize)]
+#[serde(crate = "dbdcx::serde")]
+pub enum Source {
+    /// An Arrow stream from the response of the query
+    Inline(Vec<u8>),
+    /// A signed URL on the storage of the cloud
+    Url(String),
+}
+
+/// A part of a result: its number, where it is, and its rows.
+pub type Part = (u32, Source, u64);
+/// The headers that the URLs of a result need.
+pub type ChunkHeaders = Vec<(String, String)>;
+
 impl QueryResult {
-    /// Opens a part of the result. Parts after the first are downloaded.
-    pub async fn part(&self, part: usize, cx: &HostContext) -> Result<PartReader, Error> {
-        let Some(chunk) = part.checked_sub(1).and_then(|chunk| self.chunks.get(chunk)) else {
-            return Ok(PartReader::new(self.first.clone(), None));
+    /// The parts that have rows, and the headers for their URLs.
+    pub fn into_parts(self) -> (Vec<Part>, ChunkHeaders) {
+        let first = Source::Inline(self.first.to_vec());
+        let chunks = self.chunks.into_iter().map(|chunk| Source::Url(chunk.url));
+        let sources = (0..).zip(std::iter::once(first).chain(chunks));
+        let parts = sources.zip(self.part_rows);
+        let parts = parts.filter(|(_, rows)| *rows > 0);
+        (
+            parts.map(|((part, source), rows)| (part, source, rows)).collect(),
+            self.chunk_headers,
+        )
+    }
+}
+
+impl Source {
+    /// Opens a part of a result, and downloads it if it is not here.
+    pub async fn open(self, part: u32, headers: &ChunkHeaders, cx: &HostContext) -> Result<PartReader, Error> {
+        let url = match self {
+            Self::Inline(stream) => return Ok(PartReader::new(stream.into(), None)),
+            Self::Url(url) => url,
         };
         // The URL is signed: no credentials of the session, only the headers that came with it
-        let mut request = Request::get(&chunk.url);
-        request.headers.clone_from(&self.chunk_headers);
+        let mut request = Request::get(url);
+        request.headers.clone_from(headers);
         request.headers.push(("Accept-Encoding".into(), "gzip".into()));
         let response = cx.http_stream(request).await?;
         if response.status != 200 {

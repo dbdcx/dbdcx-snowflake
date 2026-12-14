@@ -24,7 +24,7 @@ use dbdcx::arrow_array::{
 use dbdcx::arrow_buffer::NullBuffer;
 use dbdcx::arrow_ipc::writer::StreamWriter;
 use dbdcx::arrow_schema::{DataType, Field, Fields};
-use dbdcx_test_core::coroutine::Run;
+use dbdcx_test_core::scheduler::Run;
 use dbdcx_test_core::{HttpRequest, HttpResponse, Result, Transport};
 use flate2::Compression;
 use flate2::write::GzEncoder;

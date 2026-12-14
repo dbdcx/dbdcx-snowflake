@@ -6,7 +6,7 @@ use dbdcx::arrow_array::types::{
     Date32Type, Decimal128Type, Float64Type, Time64MicrosecondType, TimestampMicrosecondType,
 };
 use dbdcx_test_core::Result;
-use dbdcx_test_core::coroutine::Run;
+use dbdcx_test_core::scheduler::Run;
 
 use crate::common::outputs;
 

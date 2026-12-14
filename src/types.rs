@@ -14,24 +14,41 @@ use dbdcx::arrow_array::{
     Array, ArrayRef, Decimal128Array, RecordBatch, Time64MicrosecondArray, TimestampMicrosecondArray,
 };
 use dbdcx::arrow_schema::{DataType, Field, SchemaRef, TimeUnit};
-use serde::{Deserialize, Deserializer, Serialize};
+use dbdcx::serde::{Deserialize, Serialize};
 
 const NANOSECONDS: i128 = 1_000_000_000;
 
-/// A column of a result, as Snowflake describes it (`rowType`). Without its length and nullability, which do not change
-/// the output type.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub struct Column {
+/// A column of a result, as Snowflake describes it. Without its length and nullability, which do not change the output
+/// type.
+#[derive(serde::Deserialize)]
+pub struct RowType {
     name: String,
-    #[serde(rename = "type", deserialize_with = "uppercase")]
+    #[serde(rename = "type")]
     snowflake_type: String,
     precision: Option<u8>,
     scale: Option<i8>,
 }
 
-/// The documentation has the types in upper case, examples of responses in lower case.
-fn uppercase<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    String::deserialize(deserializer).map(|name| name.to_uppercase())
+/// The same for the plan and for tasks, which get it with the serde of the SDK.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(crate = "dbdcx::serde")]
+pub struct Column {
+    name: String,
+    snowflake_type: String,
+    precision: Option<u8>,
+    scale: Option<i8>,
+}
+
+impl From<RowType> for Column {
+    fn from(column: RowType) -> Self {
+        Self {
+            name: column.name,
+            // The documentation has the types in upper case, examples of responses in lower case
+            snowflake_type: column.snowflake_type.to_uppercase(),
+            precision: column.precision,
+            scale: column.scale,
+        }
+    }
 }
 
 impl Column {

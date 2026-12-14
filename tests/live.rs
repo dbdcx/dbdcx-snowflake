@@ -10,7 +10,7 @@ use std::pin::Pin;
 
 use dbdcx::arrow_array::cast::AsArray;
 use dbdcx::arrow_array::types::Decimal128Type;
-use dbdcx_test_core::coroutine::Run;
+use dbdcx_test_core::scheduler::Run;
 use dbdcx_test_core::{HttpRequest, HttpResponse, Result, Transport};
 use dbdcx_test_native::client::HttpClient;
 

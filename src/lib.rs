@@ -10,31 +10,27 @@ mod part;
 mod types;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dbdcx::Error;
-use dbdcx::arrow_schema::{Schema, SchemaRef};
-use dbdcx::functions::{
-    BoxedWorkStep, Context, Description, Function, HostContext, LocalStepSetup, Metadata, Morsel, StepOptions, Unit,
-    WorkStep,
-};
+use dbdcx::arrow_schema::Schema;
+use dbdcx::functions::{Context, Description, Function, HostContext, Metadata, Shared, Unit};
+use futures::stream::{self, TryStreamExt};
 
-use api::{Connection, QueryResult};
+use api::{ChunkHeaders, Connection, Part};
 use types::Column;
 
 /// Parts in flight, like the Go driver. Each needs memory for some batches, and hosts limit the heap of the runtime to
 /// 64 MiB.
-const MAX_DOWNLOADS: u32 = 10;
+const MAX_DOWNLOADS: usize = 10;
 /// Rows per output. Snowflake sends small integers in one byte that become decimals of 16 bytes, and an output must not
 /// exceed 16 MiB.
 const OUTPUT_ROWS: usize = 16 * 1024;
 
-/// A finished query whose parts are being downloaded.
-struct Query {
-    result: QueryResult,
-    schema: SchemaRef,
-    next_part: AtomicUsize,
-}
+/// The function. Its parts are downloaded by tasks.
+struct Query;
+
+/// What every download needs: the columns and the headers.
+type Downloads = (Vec<Column>, ChunkHeaders);
 
 fn schema(columns: &[Column]) -> Result<Schema, Error> {
     let fields = columns.iter().map(Column::field).collect::<Result<Vec<_>, _>>()?;
@@ -45,77 +41,55 @@ impl Function for Query {
     async fn describe_call(metadata: &Metadata, cx: &HostContext) -> Result<Description, Error> {
         let sql = metadata.string_argument(0)?;
         let columns = Connection::new(metadata)?.describe(&sql, cx).await?;
-        let plan_data = serde_json::to_vec(&columns).map_err(|e| Error::new(e.to_string()))?;
-        Ok(Description {
-            plan_data: Some(plan_data),
+        let description = Description {
+            progress: Unit::Rows,
             ..Description::from_schema(&schema(&columns)?)?
-        })
+        };
+        description.with_plan(&columns)
     }
 
-    async fn prepare_executor(metadata: &Metadata, cx: &HostContext) -> Result<Self, Error> {
+    async fn run(metadata: &Metadata, cx: &mut Context) -> Result<(), Error> {
         let sql = metadata.string_argument(0)?;
-        let planned = metadata.plan_data().ok_or("the call was not planned")?;
-        let planned: Vec<Column> = serde_json::from_slice(planned).map_err(|e| Error::new(e.to_string()))?;
+        let planned: Vec<Column> = metadata.plan()?;
         let result = Connection::new(metadata)?.query(&sql, cx).await?;
         if result.columns != planned {
             return Err(Error::new("the columns of the query changed since it was planned"));
         }
-        Ok(Self {
-            schema: Arc::new(schema(&planned)?),
-            result,
-            next_part: AtomicUsize::new(0),
-        })
-    }
-
-    async fn begin_work(self, _: &HostContext) -> Result<Option<BoxedWorkStep>, Error> {
-        Ok(Some(self.boxed()))
+        cx.estimate(result.part_rows.iter().sum());
+        let (parts, headers) = result.into_parts();
+        let downloads = cx.share(&(planned, headers))?;
+        let cx = &*cx;
+        // The next download begins when one is done
+        stream::iter(parts.into_iter().map(Ok))
+            .try_for_each_concurrent(MAX_DOWNLOADS, |part| async move {
+                cx.spawn(download, (downloads, part))?.await
+            })
+            .await
     }
 }
 
-impl WorkStep for Query {
-    /// Whether the local works: the host chooses how many locals there are, and those beyond the limit have nothing to do
-    type LocalState = bool;
-
-    fn options(&self) -> StepOptions {
-        StepOptions::new("download")
-            .unit(Unit::Rows)
-            .estimate(self.result.part_rows.iter().sum())
+/// Downloads one part and emits its rows.
+async fn download((downloads, part): (Shared<Downloads>, Part), cx: &mut Context) -> Result<(), Error> {
+    let downloads = cx.load(downloads).await?;
+    let (columns, headers) = &*downloads;
+    let (part, source, expected_rows) = part;
+    let schema = Arc::new(schema(columns)?);
+    let mut reader = source.open(part, headers, cx).await?;
+    let mut rows = 0;
+    while let Some(batch) = reader.next_batch().await? {
+        for offset in (0..batch.num_rows()).step_by(OUTPUT_ROWS) {
+            let slice = batch.slice(offset, OUTPUT_ROWS.min(batch.num_rows() - offset));
+            let output = types::convert(&slice, columns, &schema)?;
+            cx.emit_batch(&output).await?;
+            cx.progress(output.num_rows() as u64);
+            rows += output.num_rows() as u64;
+        }
     }
-
-    async fn prepare_local_state(&self, setup: &LocalStepSetup, _: &HostContext) -> Result<bool, Error> {
-        Ok(setup.index < MAX_DOWNLOADS)
-    }
-
-    /// Downloads one part and emits its rows.
-    async fn work(&self, works: &mut bool, cx: &mut Context) -> Result<Morsel, Error> {
-        if !*works {
-            return Ok(Morsel::Done);
-        }
-        let result = &self.result;
-        let part = self.next_part.fetch_add(1, Ordering::Relaxed);
-        let Some(&expected_rows) = result.part_rows.get(part) else {
-            return Ok(Morsel::Done);
-        };
-        if expected_rows == 0 {
-            return Ok(Morsel::More);
-        }
-        let mut reader = result.part(part, cx).await?;
-        let mut rows = 0;
-        while let Some(batch) = reader.next_batch().await? {
-            for offset in (0..batch.num_rows()).step_by(OUTPUT_ROWS) {
-                let slice = batch.slice(offset, OUTPUT_ROWS.min(batch.num_rows() - offset));
-                let output = types::convert(&slice, &result.columns, &self.schema)?;
-                cx.emit_batch(&output).await?;
-                cx.progress(output.num_rows() as u64);
-                rows += output.num_rows() as u64;
-            }
-        }
-        if rows != expected_rows {
-            return Err(Error::new(format!(
-                "part {part} has {rows} rows instead of {expected_rows}"
-            )));
-        }
-        Ok(Morsel::More)
+    match rows == expected_rows {
+        true => Ok(()),
+        false => Err(Error::new(format!(
+            "part {part} has {rows} rows instead of {expected_rows}"
+        ))),
     }
 }
 
