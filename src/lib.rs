@@ -2,7 +2,7 @@
 //!
 //! Planning asks Snowflake for the columns of the query without running it. Execution runs the query, and its task
 //! downloads the parts of the result as Arrow: a morsel generator starts the downloads and hands each over when its
-//! response begins, and workers decode the parts while they arrive. docs/snowflake.md has the settings and the secret.
+//! response begins, and workers decode the parts while they arrive. docs/snowflake.md has the settings.
 
 #![forbid(unsafe_code)]
 

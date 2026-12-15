@@ -2,12 +2,11 @@
 // Web Worker, and its requests are sent with fetch. The same queries as natively (tests/cases.rs, tests/fakesnow.rs).
 
 export default ({ run, server, assert, assertEqual }) => {
-    const query = (sql, settings = {}, scope = server) =>
+    const query = (sql, settings = {}) =>
         run({
             name: 'query',
             arguments: [sql],
-            settings: { account_url: server, ...settings },
-            secrets: { token: { scope, fields: { user: 'JANE', token: 'the-access-token' } } },
+            settings: { account_url: server, user: 'JANE', token: 'the-access-token', ...settings },
         });
 
     const failure = async promise => {
@@ -64,12 +63,6 @@ export default ({ run, server, assert, assertEqual }) => {
             assert(missing.includes('Snowflake error 002003') && missing.includes('MISSING'), missing);
             const other = await failure(query('SHOW TABLES'));
             assert(other.includes('only SELECT statements'), other);
-        });
-
-        it('uses the secret only in its scope', async () => {
-            const error = await failure(query('SELECT 1', {}, 'https://other.example.com'));
-            assert(error.includes('cannot be read'), error);
-            assert(!error.includes('the-access-token'), 'the token is in the error');
         });
     });
 };

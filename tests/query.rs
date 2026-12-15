@@ -174,7 +174,7 @@ fn header(request: &HttpRequest, name: &str) -> Option<String> {
 }
 
 fn run(snowflake: &Snowflake, sql: &str) -> Result<Run> {
-    common::run(snowflake, sql, &[("account_url", URL)], Some(Credentials::fake(URL)))
+    common::run(snowflake, sql, &[("account_url", URL)], Some(Credentials::fake()))
 }
 
 fn stream(batches: &[RecordBatch]) -> Vec<u8> {
@@ -470,7 +470,7 @@ fn every_statement_has_a_session_of_its_own() {
         ("warehouse", "WH & more"),
         ("role", "ANALYST"),
     ];
-    common::run(&snowflake, "SELECT n FROM t", &settings, Some(Credentials::fake(URL))).unwrap();
+    common::run(&snowflake, "SELECT n FROM t", &settings, Some(Credentials::fake())).unwrap();
 
     // Planning and execution: a login, a statement, the end of the session
     let paths = ["/session/v1/login-request", "/queries/v1/query-request", "/session"];
@@ -558,20 +558,15 @@ fn a_result_that_does_not_fit_the_plan_fails() {
 }
 
 #[test]
-fn the_account_and_the_secret_are_required() {
+fn the_account_and_the_login_are_required() {
     let snowflake = Snowflake::new(number_type(), vec![]);
-    let error = common::run(&snowflake, "SELECT 1", &[], Some(Credentials::fake(URL))).unwrap_err();
+    let error = common::run(&snowflake, "SELECT 1", &[], Some(Credentials::fake())).unwrap_err();
     assert!(error.0.contains("snowflake.account_url"), "{error:?}");
     let settings = [("account_url", URL)];
     let error = common::run(&snowflake, "SELECT 1", &settings, None).unwrap_err();
+    assert!(error.0.contains("snowflake.user"), "{error:?}");
+    let settings = [("account_url", URL), ("user", common::USER)];
+    let error = common::run(&snowflake, "SELECT 1", &settings, None).unwrap_err();
     assert!(error.0.contains("snowflake.token"), "{error:?}");
-    let error = common::run(
-        &snowflake,
-        "SELECT 1",
-        &settings,
-        Some(Credentials::fake("https://other.example.com")),
-    )
-    .unwrap_err();
-    assert!(error.0.contains("cannot be read"), "{error:?}");
     assert!(snowflake.requests.borrow().is_empty());
 }

@@ -19,12 +19,12 @@ because that returns Arrow. The documented SQL API returns JSON.
 | Setting | |
 | --- | --- |
 | `account_url` | Required, e.g. `https://myorg-myaccount.snowflakecomputing.com` |
+| `user` | Required, the name that the user logs in with |
+| `token` | Required, a [programmatic access token](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens) of the user |
 | `warehouse`, `database`, `schema`, `role` | Optional, by default those of the user |
 
-The login needs a secret of type `token` with the fields `user` and `token`, a
-[programmatic access token](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens). The protocol has the
-token in the body of a request, so the extension reads it: the type and the secret must be `readable`, and the scope of
-the secret must contain `account_url`. The token is sent only with the login.
+The token is sent only with the login, in its body. It is a setting like the others, and settings are not secret: the
+host may show it in plans, logs and listings.
 
 The host has to grant the origin of `account_url` and that of the storage where Snowflake keeps results of the account,
 which `SELECT SYSTEM$ALLOWLIST()` lists as `STAGE`.

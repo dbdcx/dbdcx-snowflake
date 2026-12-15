@@ -44,12 +44,7 @@ impl Fakesnow {
 
     fn run(&self, sql: &str, settings: &[(&str, &str)]) -> Result<Run> {
         let settings = [&[("account_url", self.url.as_str())], settings].concat();
-        common::run(
-            &HttpClient::default(),
-            sql,
-            &settings,
-            Some(Credentials::fake(&self.url)),
-        )
+        common::run(&HttpClient::default(), sql, &settings, Some(Credentials::fake()))
     }
 }
 

@@ -47,7 +47,6 @@ impl Account {
         let mut settings = vec![("account_url", self.url.as_str())];
         settings.extend(warehouse.as_deref().map(|warehouse| ("warehouse", warehouse)));
         let credentials = Credentials {
-            scope: &self.url,
             user: &user,
             token: &token,
         };

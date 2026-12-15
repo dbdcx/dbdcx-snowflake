@@ -21,8 +21,6 @@ use crate::log;
 use crate::part::PartReader;
 use crate::types::Column;
 
-/// The type of the secret with the fields `user` and `token`, a programmatic access token.
-const SECRET_TYPE: &str = "token";
 /// The driver that the login names. Snowflake chooses the format of results by it, and only known drivers get Arrow.
 /// `APPLICATION` and the user agent say what this client is.
 const CLIENT: (&str, &str) = ("Go", "2.4.0");
@@ -37,10 +35,12 @@ const LOGGED_BODY: usize = 1024;
 const IN_PROGRESS: [&str; 2] = ["333333", "333334"];
 const STATEMENT_TYPE_SELECT: i64 = 0x1000;
 
-/// The account, the secret and the context of sessions, from the settings of the call.
+/// The account, the login and the context of sessions, from the settings of the call.
 pub struct Connection {
     url: String,
-    secret: u32,
+    user: String,
+    /// A programmatic access token of the user
+    token: String,
     /// The parameters of the login with the warehouse, database, schema and role
     context: Vec<(&'static str, String)>,
 }
@@ -113,11 +113,12 @@ pub struct QueryResult {
 impl Connection {
     pub fn new(metadata: &Metadata) -> Result<Self, Error> {
         let url = metadata
-            .setting_string("account_url")
+            .setting("account_url")
             .ok_or("set snowflake.account_url, e.g. https://myorg-myaccount.snowflakecomputing.com")?;
-        let secret = metadata
-            .secret(SECRET_TYPE)
-            .ok_or("the call has no secret of type snowflake.token")?;
+        let user = metadata.setting("user").ok_or("set snowflake.user")?;
+        let token = metadata
+            .setting("token")
+            .ok_or("set snowflake.token, a programmatic access token of the user")?;
         let context = [
             ("warehouse", "warehouse"),
             ("database", "databaseName"),
@@ -126,10 +127,11 @@ impl Connection {
         ];
         let context = context
             .into_iter()
-            .filter_map(|(setting, parameter)| Some((parameter, metadata.setting_string(setting)?)));
+            .filter_map(|(setting, parameter)| Some((parameter, metadata.setting(setting)?.to_owned())));
         Ok(Self {
             url: url.trim_end_matches('/').to_owned(),
-            secret,
+            user: user.to_owned(),
+            token: token.to_owned(),
             context: context.collect(),
         })
     }
@@ -195,7 +197,6 @@ impl Connection {
             .map(|(name, value)| (*name, value.as_str()))
             .collect();
         let mut request = self.post("/session/v1/login-request", &context, None);
-        let secret = |field: &str| cx.read_secret(self.secret, field, &request.url);
         let host = self.url.split_once("://").map_or(self.url.as_str(), |(_, host)| host);
         let (client, version) = CLIENT;
         let body = json!({"data": {
@@ -204,8 +205,8 @@ impl Connection {
             "CLIENT_ENVIRONMENT": {"APPLICATION": APPLICATION},
             "ACCOUNT_NAME": host.split(['.', ':', '/']).next(),
             "AUTHENTICATOR": "PROGRAMMATIC_ACCESS_TOKEN",
-            "LOGIN_NAME": secret("user")?,
-            "TOKEN": secret("token")?,
+            "LOGIN_NAME": self.user,
+            "TOKEN": self.token,
             "SESSION_PARAMETERS": {"CLIENT_RESULT_CHUNK_SIZE": CHUNK_MB},
         }});
         request.body = body.to_string().into_bytes();
