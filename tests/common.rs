@@ -55,7 +55,6 @@ pub fn run(
     let metadata = table_metadata("query", &[sql], settings, &secrets)?;
     let run = pool.run(transport, &metadata, &options)?;
     assert_eq!(runtime.http().lock().unwrap().live(), 0, "every request was dropped");
-    pool.release().unwrap();
     Ok(run)
 }
 
