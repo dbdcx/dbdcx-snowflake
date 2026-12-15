@@ -51,6 +51,18 @@ Other types are an error: cast them in the query.
 - A canceled query keeps running in Snowflake: extensions cannot send requests while they are canceled.
 - The module has no `dbdcx-manifest` section yet, the SDK has no tool to embed it.
 
+## Log
+
+Events for the log of the host, for those who run it. The host adds the call and the time.
+
+| Topic | Level | JSON |
+| --- | --- | --- |
+| `query-in-progress` | trace | `code`: Snowflake still runs the query, and the request is repeated |
+| `query-done` | info | `parts`, `rows`: the result |
+| `part-decoded` | trace | `part`, `rows` |
+| `session-not-closed` | warning | `status` or `error`: Snowflake ends the session later |
+| `unexpected-response` | error | `status`, `body`: its first KiB, e.g. the page of a proxy; users get only the status |
+
 ## Build and test
 
 `bazel build //:snowflake` builds `bazel-bin/snowflake.wasm`. `bazel test //...` runs it on the native and the browser

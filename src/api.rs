@@ -11,11 +11,13 @@ use dbdcx::Error;
 use dbdcx::arrow_buffer::Buffer;
 use dbdcx::functions::{HostContext, Metadata};
 use dbdcx::runtime::http::{Request, Response};
+use dbdcx::runtime::logging::Level;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use serde_json::value::RawValue;
 use uuid::Uuid;
 
+use crate::log;
 use crate::part::PartReader;
 use crate::types::Column;
 
@@ -29,6 +31,8 @@ const USER_AGENT: &str = "dbdcx-snowflake/0.1.0";
 /// The most MB of a chunk before its compression, the smallest value that Snowflake allows (default 160). Hosts may
 /// limit the size of responses.
 const CHUNK_MB: u32 = 16;
+/// The bytes of an unexpected response that the log gets
+const LOGGED_BODY: usize = 1024;
 /// The query still runs, ask `getResultUrl`
 const IN_PROGRESS: [&str; 2] = ["333333", "333334"];
 const STATEMENT_TYPE_SELECT: i64 = 0x1000;
@@ -173,9 +177,14 @@ impl Connection {
         let session = self.login(cx).await?;
         let data = self.execute_in(&session, sql, describe_only, cx).await;
         // Chunks are downloaded without the session. If closing fails, Snowflake ends the session later
-        let _ = cx
+        match cx
             .http(self.post("/session", &[("delete", "true")], Some(&session)))
-            .await;
+            .await
+        {
+            Ok(response) if response.status == 200 => {}
+            Ok(response) => log(Level::Warning, "session-not-closed", json!({"status": response.status})),
+            Err(error) => log(Level::Warning, "session-not-closed", json!({"error": error.0})),
+        }
         data
     }
 
@@ -228,6 +237,7 @@ impl Connection {
             }
             // Snowflake holds the request until the query is done or some time passed, so the driver does not wait
             // between requests either
+            log(Level::Trace, "query-in-progress", json!({"code": envelope.code}));
             let in_progress: InProgress = parse(envelope.data)?;
             request = self.request(
                 "GET",
@@ -343,6 +353,14 @@ fn percent_encode(value: &str) -> String {
 
 fn envelope(response: &Response) -> Result<Envelope<'_>, Error> {
     serde_json::from_slice(&response.body).map_err(|_| {
+        // The body is for those who run the host, e.g. the page of a proxy, not for users
+        let body = &response.body[..response.body.len().min(LOGGED_BODY)];
+        let body = String::from_utf8_lossy(body);
+        log(
+            Level::Error,
+            "unexpected-response",
+            json!({"status": response.status, "body": body}),
+        );
         Error::new(format!(
             "unexpected response of Snowflake with HTTP {}",
             response.status

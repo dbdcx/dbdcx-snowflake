@@ -16,9 +16,11 @@ use dbdcx::Error;
 use dbdcx::arrow_buffer::Buffer;
 use dbdcx::arrow_schema::Schema;
 use dbdcx::functions::{Description, Function, HostContext, Metadata, MorselGenerator, Scheduler, Task, Unit, Worker};
+use dbdcx::runtime::logging::{self, Level};
 use futures::stream::{self, StreamExt};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::json;
 
 use api::{Begun, ChunkHeaders, Connection, Part};
 use types::Column;
@@ -50,6 +52,11 @@ fn from_json<T: DeserializeOwned>(json: &[u8]) -> Result<T, Error> {
     serde_json::from_slice(json).map_err(|e| Error::new(e.to_string()))
 }
 
+/// Adds an event to the log of the host, for those who run it.
+fn log(level: Level, topic: &str, json: serde_json::Value) {
+    logging::log(level, topic, &json.to_string());
+}
+
 fn schema(columns: &[Column]) -> Result<Schema, Error> {
     let fields = columns.iter().map(Column::field).collect::<Result<Vec<_>, _>>()?;
     Ok(Schema::new(fields))
@@ -73,7 +80,13 @@ impl Function for Query {
         if result.columns != planned {
             return Err(Error::new("the columns of the query changed since it was planned"));
         }
-        scheduler.estimate(result.part_rows.iter().sum());
+        let rows = result.part_rows.iter().sum();
+        log(
+            Level::Info,
+            "query-done",
+            json!({"parts": result.part_rows.len(), "rows": rows}),
+        );
+        scheduler.estimate(rows);
         let downloads: Downloads = result.into_parts();
         let mut task = Task::new(decode)
             .constant_state(to_json(&planned)?)
@@ -121,6 +134,7 @@ async fn decode(columns: &Buffer, worker: &mut Worker) -> Result<Vec<u8>, Error>
                 "part {part} has {rows} rows instead of {expected_rows}"
             )));
         }
+        log(Level::Trace, "part-decoded", json!({"part": part, "rows": rows}));
     }
     Ok(Vec::new())
 }
