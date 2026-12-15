@@ -6,8 +6,10 @@ runs a `SELECT` statement in Snowflake and returns its result:
 1. Planning asks Snowflake for the columns of the statement, without running it. Other statements are refused here.
 2. Execution runs the statement and waits for its end.
 3. The result arrives as Arrow: the first rows in the response, the rest in chunks of at most 16 MB on the storage of
-   the cloud. Up to 10 chunks are downloaded at the same time, like in the Go driver, and decoded while they arrive.
-   Each is a morsel of a task, so the host decides how many workers there are, and on which instances.
+   the cloud. A morsel generator starts the downloads, up to 10 at the same time like in the Go driver, and hands each
+   over as a morsel when its response begins. Workers decode the chunks while they arrive, and the host decides how
+   many workers there are, and on which instances. So decoding begins with the first chunk, and downloading does not
+   wait for workers. What arrives stays in the host until a worker reads it.
 
 It speaks the protocol of the Snowflake drivers, like the [Go driver](https://github.com/snowflakedb/gosnowflake),
 because that returns Arrow. The documented SQL API returns JSON.

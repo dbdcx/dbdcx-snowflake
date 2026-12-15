@@ -7,7 +7,7 @@ module(
 bazel_dep(name = "dbdcx", version = "0.1.0")
 git_override(
     module_name = "dbdcx",
-    commit = "cc462ba2ce766366d0062106f7173df0243461d4",
+    commit = "a4122b6a1bec2208fec81ef62797c1a2252c2f3f",
     remote = "https://github.com/dbdcx/dbdc-extension-sdk.git",
 )
 
@@ -73,6 +73,17 @@ crate.spec(
     features = ["v4"],
     package = "uuid",
     version = "1",
+)
+
+# Downloads that are in flight at the same time
+crate.spec(
+    default_features = False,
+    features = [
+        "alloc",
+        "async-await",
+    ],
+    package = "futures",
+    version = "0.3",
 )
 
 # Compressed chunks, in pure Rust

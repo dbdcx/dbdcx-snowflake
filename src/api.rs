@@ -295,11 +295,19 @@ impl QueryResult {
     }
 }
 
+/// A part whose rows are here, or whose download began: the id of its request, which a worker takes over.
+#[derive(Deserialize, Serialize)]
+pub enum Begun {
+    Inline(Vec<u8>),
+    Download(u32),
+}
+
 impl Source {
-    /// Opens a part of a result, and downloads it if it is not here.
-    pub async fn open(self, part: u32, headers: &ChunkHeaders, cx: &HostContext) -> Result<PartReader, Error> {
+    /// Starts the download of a part if it is not here, and returns when its response begins. The rest of it arrives
+    /// while a worker reads it.
+    pub async fn begin(self, part: u32, headers: &ChunkHeaders, cx: &HostContext) -> Result<Begun, Error> {
         let url = match self {
-            Self::Inline(stream) => return Ok(PartReader::new(stream.into(), None)),
+            Self::Inline(stream) => return Ok(Begun::Inline(stream)),
             Self::Url(url) => url,
         };
         // The URL is signed: no credentials of the session, only the headers that came with it
@@ -311,7 +319,17 @@ impl Source {
             let status = response.status;
             return Err(Error::new(format!("downloading part {part} failed with HTTP {status}")));
         }
-        Ok(PartReader::new(Buffer::default(), Some(response)))
+        Ok(Begun::Download(response.hand_over()))
+    }
+}
+
+impl Begun {
+    /// Reads the part, also while it arrives.
+    pub async fn open(self, cx: &HostContext) -> Result<PartReader, Error> {
+        Ok(match self {
+            Self::Inline(stream) => PartReader::new(stream.into(), None),
+            Self::Download(request) => PartReader::new(Buffer::default(), Some(cx.adopt_response(request).await?)),
+        })
     }
 }
 

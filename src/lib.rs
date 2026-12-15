@@ -1,7 +1,8 @@
 //! The table function `query(sql)`: runs a query in Snowflake and returns its result.
 //!
-//! Planning asks Snowflake for the columns of the query without running it. Execution runs the query and downloads the
-//! parts of its result in parallel, as Arrow. docs/snowflake.md has the settings and the secret.
+//! Planning asks Snowflake for the columns of the query without running it. Execution runs the query, and its task
+//! downloads the parts of the result as Arrow: a morsel generator starts the downloads and hands each over when its
+//! response begins, and workers decode the parts while they arrive. docs/snowflake.md has the settings and the secret.
 
 #![forbid(unsafe_code)]
 
@@ -14,16 +15,19 @@ use std::sync::Arc;
 use dbdcx::Error;
 use dbdcx::arrow_buffer::Buffer;
 use dbdcx::arrow_schema::Schema;
-use dbdcx::functions::{Description, Function, HostContext, Metadata, Scheduler, Task, Unit, Worker};
+use dbdcx::functions::{Description, Function, HostContext, Metadata, MorselGenerator, Scheduler, Task, Unit, Worker};
+use futures::stream::{self, StreamExt};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use api::{ChunkHeaders, Connection, Part};
+use api::{Begun, ChunkHeaders, Connection, Part};
 use types::Column;
 
-/// Parts in flight, like the Go driver. Each needs memory for some batches, and hosts limit the heap of the runtime to
-/// 64 MiB.
-const MAX_DOWNLOADS: u32 = 10;
+/// Parts in flight, like the Go driver. The host keeps what arrives until a worker reads it.
+const MAX_DOWNLOADS: usize = 10;
+/// Parts that are decoded at the same time. Each needs memory for some batches, and hosts limit the heap of the runtime
+/// to 64 MiB.
+const MAX_WORKERS: u32 = 10;
 /// Rows per output. Snowflake sends small integers in one byte that become decimals of 16 bytes, and an output must not
 /// exceed 16 MiB.
 const OUTPUT_ROWS: usize = 16 * 1024;
@@ -31,10 +35,13 @@ const OUTPUT_ROWS: usize = 16 * 1024;
 /// The function. Its task downloads the parts of the result.
 struct Query;
 
-/// What every worker needs: the columns and the headers.
-type Downloads = (Vec<Column>, ChunkHeaders);
+/// What the morsel generator needs: the parts and the headers of their URLs.
+type Downloads = (Vec<Part>, ChunkHeaders);
 
-/// The plan data, the state of the task and its morsels are JSON.
+/// A morsel: a part, whose download began, and its rows.
+type Download = (u32, Begun, u64);
+
+/// The plan data, the states of the task and its morsels are JSON.
 fn to_json(value: &impl Serialize) -> Result<Vec<u8>, Error> {
     serde_json::to_vec(value).map_err(|e| Error::new(e.to_string()))
 }
@@ -67,30 +74,44 @@ impl Function for Query {
             return Err(Error::new("the columns of the query changed since it was planned"));
         }
         scheduler.estimate(result.part_rows.iter().sum());
-        let (parts, headers) = result.into_parts();
-        let downloads: Downloads = (planned, headers);
-        let parts = parts.iter().map(to_json).collect::<Result<Vec<_>, _>>()?;
-        let mut task = Task::new(download)
-            .state(to_json(&downloads)?)
-            .morsels(parts)
-            .max_workers(MAX_DOWNLOADS);
+        let downloads: Downloads = result.into_parts();
+        let mut task = Task::new(decode)
+            .constant_state(to_json(&planned)?)
+            .consumes_morsels(download, to_json(&downloads)?)
+            .produces_output()
+            .max_workers(MAX_WORKERS);
         scheduler.schedule_task(&mut task).await
     }
 }
 
-/// Downloads parts and emits their rows. The state is the `Downloads`, a morsel a `Part`.
-async fn download(state: &Buffer, worker: &mut Worker) -> Result<Vec<u8>, Error> {
-    let (columns, headers): Downloads = from_json(state)?;
+/// The morsel generator: starts the downloads of the parts, `MAX_DOWNLOADS` at a time, and hands each over when its
+/// response begins, while the others go on. Its state is the `Downloads`, a morsel a `Download`.
+async fn download(state: &Buffer, generator: &mut MorselGenerator) -> Result<(), Error> {
+    let (parts, headers): Downloads = from_json(state)?;
+    let (headers, host) = (&headers, generator.host());
+    let begin = |(part, source, rows): Part| async move {
+        Ok::<_, Error>((part, source.begin(part, headers, &host).await?, rows))
+    };
+    let mut downloads = stream::iter(parts).map(begin).buffer_unordered(MAX_DOWNLOADS);
+    while let Some(download) = downloads.next().await {
+        generator.yield_morsel(to_json(&download?)?).await;
+    }
+    Ok(())
+}
+
+/// Decodes parts while they arrive and emits their rows. The state is the columns, a morsel a `Download`.
+async fn decode(columns: &Buffer, worker: &mut Worker) -> Result<Vec<u8>, Error> {
+    let columns: Vec<Column> = from_json(columns)?;
     let schema = Arc::new(schema(&columns)?);
-    while let Some(part) = worker.take_morsel().await? {
-        let (part, source, expected_rows): Part = from_json(&part)?;
-        let mut reader = source.open(part, &headers, worker).await?;
+    while let Some(download) = worker.next_morsel().await? {
+        let (part, begun, expected_rows): Download = from_json(&download)?;
+        let mut reader = begun.open(worker).await?;
         let mut rows = 0;
         while let Some(batch) = reader.next_batch().await? {
             for offset in (0..batch.num_rows()).step_by(OUTPUT_ROWS) {
                 let slice = batch.slice(offset, OUTPUT_ROWS.min(batch.num_rows() - offset));
                 let output = types::convert(&slice, &columns, &schema)?;
-                worker.consume_output_batch(&output).await?;
+                worker.emit_rows(&output).await?;
                 worker.progress(output.num_rows() as u64);
                 rows += output.num_rows() as u64;
             }
