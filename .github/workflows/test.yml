@@ -40,3 +40,18 @@ jobs:
             # fakesnow, scripted responses, Chromium, Firefox and WebKit, rustfmt and clippy; not live_test, which is manual
             - name: Test
               run: bazel test //...
+
+            # Every commit of main as a file to download from its run, built like a release but not signed: a tag
+            # v<version> publishes the signed release (release.yml)
+            - name: Build the file
+              if: github.event_name == 'push'
+              run: bazel build -c opt //:snowflake
+
+            # Not zipped: the download is the file, named like that of a release
+            - uses: actions/upload-artifact@v7
+              if: github.event_name == 'push'
+              with:
+                  name: dbdcx-snowflake-wasm32-wasip1.wasm
+                  path: bazel-bin/snowflake.wasm
+                  archive: false
+                  if-no-files-found: error

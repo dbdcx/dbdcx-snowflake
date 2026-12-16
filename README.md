@@ -10,4 +10,5 @@ bazel test //...
 
 `dbdcx.toml` declares the extension: its title, description, version, functions and examples, which the build writes
 into the file. A tag `v<version>` of it publishes the file, signed with an attestation of GitHub, in the release of the
-tag as `dbdcx-snowflake-wasm32-wasip1.wasm`.
+tag as `dbdcx-snowflake-wasm32-wasip1.wasm`. Every commit of main has the file too, unsigned, as an artifact of its run of
+the workflow Test.
