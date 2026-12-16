@@ -1,8 +1,8 @@
 name: Release
 
-# A tag v<version> of dbdcx.toml publishes the extension with the workflow of the SDK: its file, built with -c opt,
-# attested by GitHub and attached to the release of the tag as dbdcx-snowflake-wasm32-wasip1.wasm.
-# `gh attestation verify <file> --repo <repository>` checks that this repository built it.
+# A tag v<version> of dbdcx.toml on a commit of main publishes the extension with the workflow of the SDK, once Build
+# of the commit passed: its file, built with -c opt, attested by GitHub and attached to the release of the tag as
+# dbdcx-snowflake-wasm32-wasip1.wasm. `gh attestation verify <file> --repo <repository>` checks that this repository built it.
 
 on:
     push:
@@ -18,8 +18,10 @@ jobs:
             # The attestation
             id-token: write
             attestations: write
+            # The run of Build of the commit, which the release waits for
+            actions: read
         # The commit of the SDK in MODULE.bazel, update both together
-        uses: dbdcx/dbdc-extension-sdk/.github/workflows/extension.yml@5e4779b1fa0a2618cce4d4243a117dd9861a663c
+        uses: dbdcx/dbdc-extension-sdk/.github/workflows/extension.yml@47baa552dea0ef374eddbacd3cbaa3f4b0c9d0ad
         with:
             extension: snowflake
             release: true

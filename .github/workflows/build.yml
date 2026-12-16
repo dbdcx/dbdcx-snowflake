@@ -18,6 +18,6 @@ jobs:
     build:
         name: Build
         # The commit of the SDK in MODULE.bazel, update both together
-        uses: dbdcx/dbdc-extension-sdk/.github/workflows/extension.yml@5e4779b1fa0a2618cce4d4243a117dd9861a663c
+        uses: dbdcx/dbdc-extension-sdk/.github/workflows/extension.yml@47baa552dea0ef374eddbacd3cbaa3f4b0c9d0ad
         with:
             extension: snowflake
