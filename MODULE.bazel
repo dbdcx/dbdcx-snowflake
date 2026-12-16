@@ -1,13 +1,11 @@
-module(
-    name = "dbdcx_snowflake",
-    version = "0.1.0",
-)
+# The version of the extension is that of dbdcx.toml
+module(name = "dbdcx_snowflake")
 
 # The SDK, pinned to a commit. To build against a local checkout, see docs/snowflake.md.
 bazel_dep(name = "dbdcx", version = "0.1.0")
 git_override(
     module_name = "dbdcx",
-    commit = "5bc65643075bb5ab52b40c38d416d2fc65d94194",
+    commit = "209d61629b2c99f77fb96492ecf8e15c711a6319",
     remote = "https://github.com/dbdcx/dbdc-extension-sdk.git",
 )
 

@@ -1,0 +1,51 @@
+name = "snowflake"
+title = "Snowflake"
+description = """
+Runs SELECT statements in Snowflake and returns their results, which arrive as Arrow and are decoded in parallel while \
+they download.
+"""
+version = "0.1.0"
+
+[[settings]]
+name = "account_url"
+description = "Required, the URL of the account, e.g. https://myorg-myaccount.snowflakecomputing.com."
+
+[[settings]]
+name = "user"
+description = "Required, the name that the user logs in with."
+
+[[settings]]
+name = "token"
+description = "Required, a programmatic access token of the user. Settings are not secret: hosts may show it."
+
+[[settings]]
+name = "warehouse"
+description = "The warehouse, by default that of the user."
+
+[[settings]]
+name = "database"
+description = "The database, by default that of the user."
+
+[[settings]]
+name = "schema"
+description = "The schema, by default that of the user."
+
+[[settings]]
+name = "role"
+description = "The role, by default that of the user."
+
+[[functions]]
+name = "query"
+kind = "table"
+description = "Runs a SELECT statement in Snowflake and returns its result: query(sql)."
+
+[[examples]]
+title = "Query a sample table"
+description = "Reads ten customers of the sample data of Snowflake."
+function = "query"
+statements = [
+    """
+    SELECT *
+    FROM query('SELECT c_name, c_acctbal FROM snowflake_sample_data.tpch_sf1.customer LIMIT 10')
+    """,
+]
