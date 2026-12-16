@@ -88,12 +88,13 @@ impl Function for Query {
         );
         scheduler.estimate(rows);
         let downloads: Downloads = result.into_parts();
-        let mut task = Task::new(decode)
+        let task = Task::new(decode)
             .constant_state(to_json(&planned)?)
             .consumes_morsels(download, to_json(&downloads)?)
             .produces_output()
             .max_workers(MAX_WORKERS);
-        scheduler.schedule_task(&mut task).await
+        scheduler.schedule_task(task).await?;
+        Ok(())
     }
 }
 
