@@ -561,12 +561,12 @@ fn a_result_that_does_not_fit_the_plan_fails() {
 fn the_account_and_the_login_are_required() {
     let snowflake = Snowflake::new(number_type(), vec![]);
     let error = common::run(&snowflake, "SELECT 1", &[], Some(Credentials::fake())).unwrap_err();
-    assert!(error.0.contains("snowflake.account_url"), "{error:?}");
+    assert!(error.0.contains("dbdcx-snowflake.account_url"), "{error:?}");
     let settings = [("account_url", URL)];
     let error = common::run(&snowflake, "SELECT 1", &settings, None).unwrap_err();
-    assert!(error.0.contains("snowflake.user"), "{error:?}");
+    assert!(error.0.contains("dbdcx-snowflake.user"), "{error:?}");
     let settings = [("account_url", URL), ("user", common::USER)];
     let error = common::run(&snowflake, "SELECT 1", &settings, None).unwrap_err();
-    assert!(error.0.contains("snowflake.token"), "{error:?}");
+    assert!(error.0.contains("dbdcx-snowflake.token"), "{error:?}");
     assert!(snowflake.requests.borrow().is_empty());
 }

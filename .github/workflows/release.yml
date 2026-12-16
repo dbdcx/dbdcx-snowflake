@@ -1,49 +1,25 @@
 name: Release
 
-# A tag v<version> of dbdcx.toml publishes the extension: its file, built with -c opt and signed with an attestation of
-# GitHub, in the release of the tag as dbdcx-snowflake-wasm32-wasip1.wasm. `gh attestation verify <file> --repo <repository>`
-# checks that this repository built it.
+# A tag v<version> of dbdcx.toml publishes the extension with the workflow of the SDK: its file, built with -c opt,
+# attested by GitHub and attached to the release of the tag as dbdcx-snowflake-wasm32-wasip1.wasm.
+# `gh attestation verify <file> --repo <repository>` checks that this repository built it.
 
 on:
     push:
         tags:
             - 'v*'
 
-permissions:
-    contents: read
-
 jobs:
     release:
         name: Release
-        runs-on: ubuntu-26.04
         permissions:
             # The release
             contents: write
             # The attestation
             id-token: write
             attestations: write
-        steps:
-            # This repository has SHA-256 commits, which v5 cannot check out
-            - uses: actions/checkout@v7
-
-            - name: Update the package lists
-              run: sudo apt-get update
-
-            # Host C/C++ (flatc of the SDK) builds with clang (.bazelrc)
-            - name: Install clang
-              run: sudo apt-get install -y clang lld
-
-            - uses: bazel-contrib/setup-bazel@0.15.0
-              with:
-                  bazelisk-cache: true
-                  disk-cache: ${{ github.workflow }}
-                  repository-cache: true
-
-            - name: Build
-              run: bazel build -c opt //:snowflake
-
-            # The commit of the SDK in MODULE.bazel, update both together
-            - uses: dbdcx/dbdc-extension-sdk/.github/actions/sign-extension@209d61629b2c99f77fb96492ecf8e15c711a6319
-              with:
-                  files: |
-                      wasm32-wasip1 bazel-bin/snowflake.wasm
+        # The commit of the SDK in MODULE.bazel, update both together
+        uses: dbdcx/dbdc-extension-sdk/.github/workflows/extension.yml@5e4779b1fa0a2618cce4d4243a117dd9861a663c
+        with:
+            extension: snowflake
+            release: true

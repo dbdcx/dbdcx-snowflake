@@ -1,4 +1,4 @@
-name = "snowflake"
+name = "dbdcx-snowflake"
 title = "Snowflake"
 description = """
 Runs SELECT statements in Snowflake and returns their results, which arrive as Arrow and are decoded in parallel while \

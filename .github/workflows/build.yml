@@ -1,0 +1,23 @@
+name: Build
+
+# Tests every push to main and every pull request with the workflow of the SDK; a push to main also keeps the file of
+# the extension, dbdcx-snowflake-wasm32-wasip1.wasm, as an artifact of its run.
+
+on:
+    push:
+        branches:
+            - 'main'
+    pull_request:
+        branches:
+            - 'main'
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        name: Build
+        # The commit of the SDK in MODULE.bazel, update both together
+        uses: dbdcx/dbdc-extension-sdk/.github/workflows/extension.yml@5e4779b1fa0a2618cce4d4243a117dd9861a663c
+        with:
+            extension: snowflake

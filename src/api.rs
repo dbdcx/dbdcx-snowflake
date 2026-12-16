@@ -114,11 +114,11 @@ impl Connection {
     pub fn new(metadata: &Metadata) -> Result<Self, Error> {
         let url = metadata
             .setting("account_url")
-            .ok_or("set snowflake.account_url, e.g. https://myorg-myaccount.snowflakecomputing.com")?;
-        let user = metadata.setting("user").ok_or("set snowflake.user")?;
+            .ok_or("set dbdcx-snowflake.account_url, e.g. https://myorg-myaccount.snowflakecomputing.com")?;
+        let user = metadata.setting("user").ok_or("set dbdcx-snowflake.user")?;
         let token = metadata
             .setting("token")
-            .ok_or("set snowflake.token, a programmatic access token of the user")?;
+            .ok_or("set dbdcx-snowflake.token, a programmatic access token of the user")?;
         let context = [
             ("warehouse", "warehouse"),
             ("database", "databaseName"),
