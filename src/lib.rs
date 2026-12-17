@@ -1,8 +1,8 @@
-//! The table function `query(sql)`: runs a query in Snowflake and returns its result.
+//! The table function `query(sql, account_url, user, token)`: runs a query in Snowflake and returns its result.
 //!
 //! Planning asks Snowflake for the columns of the query without running it. Execution runs the query, and its task
 //! downloads the parts of the result as Arrow: a morsel generator starts the downloads and hands each over when its
-//! response begins, and workers decode the parts while they arrive. docs/snowflake.md has the settings.
+//! response begins, and workers decode the parts while they arrive. docs/snowflake.md has the arguments.
 
 #![forbid(unsafe_code)]
 

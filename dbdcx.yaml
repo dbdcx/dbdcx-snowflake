@@ -5,35 +5,35 @@ description: >
   they download.
 version: 0.0.1
 
-settings:
-  - name: account_url
-    description: Required, the URL of the account, e.g. https://myorg-myaccount.snowflakecomputing.com.
-
-  - name: user
-    description: Required, the name that the user logs in with.
-
-  - name: token
-    description: "Required, a programmatic access token of the user. Settings are not secret: hosts may show it."
-
-  - name: warehouse
-    description: The warehouse, by default that of the user.
-
-  - name: database
-    description: The database, by default that of the user.
-
-  - name: schema
-    description: The schema, by default that of the user.
-
-  - name: role
-    description: The role, by default that of the user.
-
 functions:
   - name: query
     kind: table
-    description: "Runs a SELECT statement in Snowflake and returns its result: query(sql)."
+    description: >
+      Runs a SELECT statement in Snowflake and returns its result: query(sql, account_url, user, token), where
+      account_url is that of the account, e.g. https://myorg-myaccount.snowflakecomputing.com, and token a programmatic
+      access token of the user. Arguments are not secret: hosts may show the token. Optional: warehouse, database,
+      schema and role, by default those of the user.
     parameters:
       - name: sql
         type: varchar
+      - name: account_url
+        type: varchar
+      - name: user
+        type: varchar
+      - name: token
+        type: varchar
+      - name: warehouse
+        type: varchar
+        optional: true
+      - name: database
+        type: varchar
+        optional: true
+      - name: schema
+        type: varchar
+        optional: true
+      - name: role
+        type: varchar
+        optional: true
 
 examples:
   - title: Query a sample table
@@ -42,4 +42,9 @@ examples:
     statements:
       - |
         SELECT *
-        FROM query('SELECT c_name, c_acctbal FROM snowflake_sample_data.tpch_sf1.customer LIMIT 10')
+        FROM query(
+          'SELECT c_name, c_acctbal FROM snowflake_sample_data.tpch_sf1.customer LIMIT 10',
+          'https://myorg-myaccount.snowflakecomputing.com',
+          'JANE',
+          '<programmatic access token>'
+        )

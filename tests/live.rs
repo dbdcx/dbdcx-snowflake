@@ -1,4 +1,4 @@
-//! `query(sql)` against a Snowflake account. Not part of `bazel test //...`: it needs an account and uses its warehouse.
+//! `query` against a Snowflake account. Not part of `bazel test //...`: it needs an account and uses its warehouse.
 //! docs/snowflake.md says how to run it.
 
 mod cases;
@@ -44,13 +44,13 @@ impl Account {
     fn run(&self, sql: &str) -> Result<Run> {
         let (user, token) = (variable("SNOWFLAKE_USER"), variable("SNOWFLAKE_TOKEN"));
         let warehouse = std::env::var("SNOWFLAKE_WAREHOUSE").ok();
-        let mut settings = vec![("account_url", self.url.as_str())];
-        settings.extend(warehouse.as_deref().map(|warehouse| ("warehouse", warehouse)));
+        let mut arguments = vec![("account_url", self.url.as_str())];
+        arguments.extend(warehouse.as_deref().map(|warehouse| ("warehouse", warehouse)));
         let credentials = Credentials {
             user: &user,
             token: &token,
         };
-        common::run(self, sql, &settings, Some(credentials))
+        common::run(self, sql, &arguments, Some(credentials))
     }
 }
 

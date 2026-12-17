@@ -35,7 +35,7 @@ const LOGGED_BODY: usize = 1024;
 const IN_PROGRESS: [&str; 2] = ["333333", "333334"];
 const STATEMENT_TYPE_SELECT: i64 = 0x1000;
 
-/// The account, the login and the context of sessions, from the settings of the call.
+/// The account, the login and the context of sessions, from the arguments of the call.
 pub struct Connection {
     url: String,
     user: String,
@@ -111,28 +111,33 @@ pub struct QueryResult {
 }
 
 impl Connection {
+    /// From the arguments after the SQL: account_url, user and token, then warehouse, database, schema and role.
     pub fn new(metadata: &Metadata) -> Result<Self, Error> {
-        let url = metadata
-            .setting("account_url")
-            .ok_or("set dbdcx-snowflake.account_url, e.g. https://myorg-myaccount.snowflakecomputing.com")?;
-        let user = metadata.setting("user").ok_or("set dbdcx-snowflake.user")?;
-        let token = metadata
-            .setting("token")
-            .ok_or("set dbdcx-snowflake.token, a programmatic access token of the user")?;
-        let context = [
-            ("warehouse", "warehouse"),
-            ("database", "databaseName"),
-            ("schema", "schemaName"),
-            ("role", "roleName"),
-        ];
-        let context = context
-            .into_iter()
-            .filter_map(|(setting, parameter)| Some((parameter, metadata.setting(setting)?.to_owned())));
+        let count = metadata.root().arguments().map_or(0, |arguments| arguments.len());
+        if count > 8 {
+            return Err(Error::new(
+                "query has the arguments sql, account_url, user, token, warehouse, database, schema and role",
+            ));
+        }
+        // None for an argument that the call left out, NULL or empty
+        let argument = |position: usize| match position < count {
+            true => Ok(metadata
+                .optional_string_argument(position)?
+                .filter(|value| !value.is_empty())),
+            false => Ok::<_, Error>(None),
+        };
+        let url = argument(1)?.ok_or("query needs account_url, e.g. https://myorg-myaccount.snowflakecomputing.com")?;
+        let user = argument(2)?.ok_or("query needs user")?;
+        let token = argument(3)?.ok_or("query needs token, a programmatic access token of the user")?;
+        let mut context = Vec::new();
+        for (position, parameter) in (4..).zip(["warehouse", "databaseName", "schemaName", "roleName"]) {
+            context.extend(argument(position)?.map(|value| (parameter, value)));
+        }
         Ok(Self {
             url: url.trim_end_matches('/').to_owned(),
-            user: user.to_owned(),
-            token: token.to_owned(),
-            context: context.collect(),
+            user,
+            token,
+            context,
         })
     }
 

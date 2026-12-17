@@ -1,4 +1,4 @@
-//! `query(sql)` against a Snowflake of scripted responses: what fakesnow does not do (tests/fakesnow.rs). The responses
+//! `query` against a Snowflake of scripted responses: what fakesnow does not do (tests/fakesnow.rs). The responses
 //! are what the Go driver of Snowflake reads, https://github.com/snowflakedb/gosnowflake.
 
 mod common;
@@ -465,12 +465,12 @@ fn chunks_without_headers_use_the_key_of_the_result() {
 #[test]
 fn every_statement_has_a_session_of_its_own() {
     let snowflake = Snowflake::new(number_type(), vec![(1, stream(&[numbers(0..1)]))]);
-    let settings = [
+    let arguments = [
         ("account_url", "https://myorg-myaccount.snowflakecomputing.com/"),
         ("warehouse", "WH & more"),
         ("role", "ANALYST"),
     ];
-    common::run(&snowflake, "SELECT n FROM t", &settings, Some(Credentials::fake())).unwrap();
+    common::run(&snowflake, "SELECT n FROM t", &arguments, Some(Credentials::fake())).unwrap();
 
     // Planning and execution: a login, a statement, the end of the session
     let paths = ["/session/v1/login-request", "/queries/v1/query-request", "/session"];
@@ -561,12 +561,12 @@ fn a_result_that_does_not_fit_the_plan_fails() {
 fn the_account_and_the_login_are_required() {
     let snowflake = Snowflake::new(number_type(), vec![]);
     let error = common::run(&snowflake, "SELECT 1", &[], Some(Credentials::fake())).unwrap_err();
-    assert!(error.0.contains("dbdcx-snowflake.account_url"), "{error:?}");
-    let settings = [("account_url", URL)];
-    let error = common::run(&snowflake, "SELECT 1", &settings, None).unwrap_err();
-    assert!(error.0.contains("dbdcx-snowflake.user"), "{error:?}");
-    let settings = [("account_url", URL), ("user", common::USER)];
-    let error = common::run(&snowflake, "SELECT 1", &settings, None).unwrap_err();
-    assert!(error.0.contains("dbdcx-snowflake.token"), "{error:?}");
+    assert!(error.0.contains("query needs account_url"), "{error:?}");
+    let arguments = [("account_url", URL)];
+    let error = common::run(&snowflake, "SELECT 1", &arguments, None).unwrap_err();
+    assert!(error.0.contains("query needs user"), "{error:?}");
+    let arguments = [("account_url", URL), ("user", common::USER)];
+    let error = common::run(&snowflake, "SELECT 1", &arguments, None).unwrap_err();
+    assert!(error.0.contains("query needs token"), "{error:?}");
     assert!(snowflake.requests.borrow().is_empty());
 }

@@ -1,4 +1,4 @@
-//! `query(sql)` against fakesnow (https://github.com/tekumara/fakesnow), which speaks the protocol of the drivers and
+//! `query` against fakesnow (https://github.com/tekumara/fakesnow), which speaks the protocol of the drivers and
 //! returns Arrow. It never splits a result into chunks: tests/query.rs does.
 
 mod cases;
@@ -42,9 +42,9 @@ impl Fakesnow {
         Self { process, url }
     }
 
-    fn run(&self, sql: &str, settings: &[(&str, &str)]) -> Result<Run> {
-        let settings = [&[("account_url", self.url.as_str())], settings].concat();
-        common::run(&HttpClient::default(), sql, &settings, Some(Credentials::fake()))
+    fn run(&self, sql: &str, arguments: &[(&str, &str)]) -> Result<Run> {
+        let arguments = [&[("account_url", self.url.as_str())], arguments].concat();
+        common::run(&HttpClient::default(), sql, &arguments, Some(Credentials::fake()))
     }
 }
 
@@ -56,11 +56,11 @@ impl Drop for Fakesnow {
 }
 
 #[test]
-fn a_table_is_queried_in_the_context_of_the_settings() {
+fn a_table_is_queried_in_the_context_of_the_arguments() {
     let fakesnow = Fakesnow::start();
-    let settings = [("database", "LAKE"), ("schema", "SALES")];
+    let context = [("database", "LAKE"), ("schema", "SALES")];
     let run = fakesnow
-        .run("SELECT ID, PRICE FROM ORDERS ORDER BY ID", &settings)
+        .run("SELECT ID, PRICE FROM ORDERS ORDER BY ID", &context)
         .unwrap();
     assert_eq!(run.description.columns, ["ID", "PRICE"]);
     let outputs = outputs(&run);

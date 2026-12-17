@@ -1,7 +1,7 @@
 # snowflake
 
-A [dbdcx](https://github.com/dbdcx/dbdc-extension-sdk) extension that queries Snowflake. The table function `query(sql)`
-runs a `SELECT` statement in Snowflake and returns its result:
+A [dbdcx](https://github.com/dbdcx/dbdc-extension-sdk) extension that queries Snowflake. The table function
+`query(sql, account_url, user, token)` runs a `SELECT` statement in Snowflake and returns its result:
 
 1. Planning asks Snowflake for the columns of the statement, without running it. Other statements are refused here.
 2. Execution runs the statement and waits for its end.
@@ -14,17 +14,18 @@ runs a `SELECT` statement in Snowflake and returns its result:
 It speaks the protocol of the Snowflake drivers, like the [Go driver](https://github.com/snowflakedb/gosnowflake),
 because that returns Arrow. The documented SQL API returns JSON.
 
-## Configuration
+## Arguments
 
-| Setting | |
+| Argument | |
 | --- | --- |
-| `account_url` | Required, e.g. `https://myorg-myaccount.snowflakecomputing.com` |
-| `user` | Required, the name that the user logs in with |
-| `token` | Required, a [programmatic access token](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens) of the user |
-| `warehouse`, `database`, `schema`, `role` | Optional, by default those of the user |
+| `sql` | The `SELECT` statement |
+| `account_url` | E.g. `https://myorg-myaccount.snowflakecomputing.com` |
+| `user` | The name that the user logs in with |
+| `token` | A [programmatic access token](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens) of the user |
+| `warehouse`, `database`, `schema`, `role` | Optional, by default those of the user; also if NULL or empty |
 
-The token is sent only with the login, in its body. It is a setting like the others, and settings are not secret: the
-host may show it in plans, logs and listings.
+The token is sent only with the login, in its body. It is an argument like the others, and arguments are not secret:
+the host may show it in plans, logs and listings.
 
 The host has to grant the origin of `account_url` and that of the storage where Snowflake keeps results of the account,
 which `SELECT SYSTEM$ALLOWLIST()` lists as `STAGE`.

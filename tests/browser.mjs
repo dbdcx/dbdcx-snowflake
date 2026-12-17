@@ -1,12 +1,12 @@
-// `query(sql)` in a browser against fakesnow: the extension runs on the browser test host of the SDK, each instance in a
+// `query` in a browser against fakesnow: the extension runs on the browser test host of the SDK, each instance in a
 // Web Worker, and its requests are sent with fetch. The same queries as natively (tests/cases.rs, tests/fakesnow.rs).
 
 export default ({ run, server, assert, assertEqual }) => {
-    const query = (sql, settings = {}) =>
+    // sql, account_url, user, token, warehouse, database, schema
+    const query = (sql, { database = '', schema = '' } = {}) =>
         run({
             name: 'query',
-            arguments: [sql],
-            settings: { account_url: server, user: 'JANE', token: 'the-access-token', ...settings },
+            arguments: [sql, server, 'JANE', 'the-access-token', '', database, schema],
         });
 
     const failure = async promise => {
@@ -18,8 +18,8 @@ export default ({ run, server, assert, assertEqual }) => {
         throw new Error('the query did not fail');
     };
 
-    describe('query(sql) against fakesnow', () => {
-        it('queries a table in the context of the settings', async () => {
+    describe('query against fakesnow', () => {
+        it('queries a table in the context of the arguments', async () => {
             const sql = 'SELECT ID, PRICE FROM ORDERS ORDER BY ID';
             const result = await query(sql, { database: 'LAKE', schema: 'SALES' });
             assertEqual(result.columns, ['ID', 'PRICE'], 'the columns are known when the query is planned');
