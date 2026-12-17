@@ -23,12 +23,11 @@ dbdcx_rust(
 )
 
 TEST_DEPS = [
+    "@dbdcx//packages/dbdcx-driver:dbdcx_driver",
     "@dbdcx//packages/dbdcx-rust:dbdcx",
-    "@dbdcx//packages/dbdcx-test-core:dbdcx_test_core",
-    "@dbdcx//packages/dbdcx-test-native:dbdcx_test_native",
 ]
 
-# The extension on the native test host of the SDK, against scripted responses
+# The extension on dbdcx-driver with scripted responses
 rust_test(
     name = "query_test",
     srcs = [

@@ -1,4 +1,4 @@
-//! `query` against fakesnow (https://github.com/tekumara/fakesnow), which speaks the protocol of the drivers and
+//! `query(sql)` against fakesnow (https://github.com/tekumara/fakesnow), which speaks the protocol of the drivers and
 //! returns Arrow. It never splits a result into chunks: tests/query.rs does.
 
 mod cases;
@@ -11,11 +11,9 @@ use dbdcx::arrow_array::Array;
 use dbdcx::arrow_array::cast::AsArray;
 use dbdcx::arrow_array::types::Decimal128Type;
 use dbdcx::arrow_schema::DataType;
-use dbdcx_test_core::Result;
-use dbdcx_test_core::scheduler::Run;
-use dbdcx_test_native::client::HttpClient;
+use dbdcx_driver::{HttpClient, Output, Result};
 
-use common::{Credentials, outputs};
+use common::Credentials;
 
 /// A fakesnow server of its own; it ends when its stdin is closed.
 struct Fakesnow {
@@ -42,7 +40,7 @@ impl Fakesnow {
         Self { process, url }
     }
 
-    fn run(&self, sql: &str, arguments: &[(&str, &str)]) -> Result<Run> {
+    fn run(&self, sql: &str, arguments: &[(&str, &str)]) -> Result<Output> {
         let arguments = [&[("account_url", self.url.as_str())], arguments].concat();
         common::run(&HttpClient::default(), sql, &arguments, Some(Credentials::fake()))
     }
@@ -59,14 +57,11 @@ impl Drop for Fakesnow {
 fn a_table_is_queried_in_the_context_of_the_arguments() {
     let fakesnow = Fakesnow::start();
     let context = [("database", "LAKE"), ("schema", "SALES")];
-    let run = fakesnow
+    let result = fakesnow
         .run("SELECT ID, PRICE FROM ORDERS ORDER BY ID", &context)
         .unwrap();
-    assert_eq!(run.description.columns, ["ID", "PRICE"]);
-    let outputs = outputs(&run);
-    let [output] = outputs.as_slice() else {
-        panic!("expected one output: {run:?}");
-    };
+    assert_eq!(result.columns(), ["ID", "PRICE"]);
+    let output = result.one_batch().unwrap();
     let (ids, prices) = (output.column(0), output.column(1));
     assert_eq!(ids.data_type(), &DataType::Decimal128(38, 0));
     assert_eq!(ids.as_primitive::<Decimal128Type>().values(), &[1, 2, 3]);
@@ -84,14 +79,14 @@ fn types_survive() {
 #[test]
 fn many_rows_become_many_outputs() {
     let sql = "SELECT SEQ4() AS N FROM TABLE(GENERATOR(ROWCOUNT => 100000)) -- a comment";
-    let run = Fakesnow::start().run(sql, &[]).unwrap();
-    let outputs = outputs(&run);
+    let result = Fakesnow::start().run(sql, &[]).unwrap();
+    let outputs = result.batches().unwrap();
     let values =
         |batch: &dbdcx::arrow_array::RecordBatch| batch.column(0).as_primitive::<Decimal128Type>().values().to_vec();
     let mut numbers: Vec<i128> = outputs.iter().flat_map(values).collect();
     numbers.sort();
     assert_eq!(numbers, (0..100_000).collect::<Vec<_>>());
-    assert!(outputs.len() > 1);
+    assert!(result.run.outputs.len() > 1);
 }
 
 #[test]

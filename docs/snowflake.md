@@ -69,6 +69,10 @@ Events for the log of the host, for those who run it. The host adds the call and
 `bazel build //:snowflake` builds `bazel-bin/snowflake.wasm`. `bazel test //...` runs it on the native and the browser
 test host of the SDK, with rustfmt and clippy. `bazel run @dbdcx//bazel:rustfmt` formats the code.
 
+The native tests use `dbdcx-driver` to run `query` on three Wasm instances with up to 16 workers.
+They check that the extension drops every HTTP request. The scripted tests supply responses in memory.
+Only the fakesnow and opt-in live tests use the HTTP client.
+
 - `fakesnow_test` queries [fakesnow](https://github.com/tekumara/fakesnow), a Snowflake on DuckDB. Bazel brings Python
   and the locked packages and starts the server.
 - `browser_test_chromium`, `browser_test_firefox` and `browser_test_webkit` query fakesnow from a browser, on the
@@ -91,7 +95,7 @@ this repository repeats them and has to update them with the pin:
 
 - the Rust toolchain and the patch of rules_rust (`MODULE.bazel`, `bazel/patches/`)
 - `.bazelversion`, and the flags of `.bazelrc`, e.g. for the isolated crates of the SDK
-- the commit of the action `install-webkit-libraries` (`.github/workflows/test.yml`)
+- the SDK workflow commit in `.github/workflows/build.yml` and `.github/workflows/release.yml`
 
 To change the SDK and the extension together, point Bazel to a local checkout in `.bazelrc.user`, which git ignores:
 
@@ -99,4 +103,4 @@ To change the SDK and the extension together, point Bazel to a local checkout in
 common --override_module=dbdcx=/absolute/path/to/dbdc-extension-sdk
 ```
 
-Afterwards push the SDK, update `commit` in `MODULE.bazel` and in the workflow, and test without the override.
+Afterwards push the SDK, update `commit` in `MODULE.bazel` and in both workflows, and test without the override.

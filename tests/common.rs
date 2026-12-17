@@ -1,14 +1,15 @@
-//! Shared by the tests: runs `query` on the native test host of the SDK.
+//! Shared by the tests: runs `query` through `dbdcx-driver`.
 
 #![allow(dead_code)]
 
-use dbdcx::arrow_array::RecordBatch;
-use dbdcx::arrow_ipc::reader::StreamReader;
-use dbdcx_test_core::functions::table_metadata;
-use dbdcx_test_core::scheduler::{Options, Run};
-use dbdcx_test_core::{Result, Transport};
-use dbdcx_test_native::Runtime;
-use dbdcx_test_native::pool::Pool;
+use std::sync::LazyLock;
+
+use dbdcx_driver::{Argument, Call, Extension, Host, Kind, Output, Result};
+
+static SNOWFLAKE: LazyLock<Extension> = LazyLock::new(|| {
+    let path = std::env::var_os("SNOWFLAKE_WASM").expect("SNOWFLAKE_WASM is set by bazel test");
+    Extension::load_file(path).unwrap()
+});
 
 pub const USER: &str = "JANE";
 pub const TOKEN: &str = "the-access-token";
@@ -43,14 +44,7 @@ const PARAMETERS: [&str; 7] = [
 
 /// Runs `query` with these arguments after `sql`, by their names. Those that are not given are empty, which the
 /// extension takes as left out.
-pub fn run(
-    transport: &dyn Transport,
-    sql: &str,
-    arguments: &[(&str, &str)],
-    credentials: Option<Credentials>,
-) -> Result<Run> {
-    let path = std::env::var_os("SNOWFLAKE_WASM").expect("SNOWFLAKE_WASM is set by bazel test");
-    let runtime = Runtime::load(&std::fs::read(path).unwrap()).unwrap();
+pub fn run(host: &dyn Host, sql: &str, arguments: &[(&str, &str)], credentials: Option<Credentials>) -> Result<Output> {
     let mut named = arguments.to_vec();
     if let Some(Credentials { user, token }) = credentials {
         named.extend([("user", user), ("token", token)]);
@@ -61,19 +55,15 @@ pub fn run(
             .find(|(name, _)| *name == parameter)
             .map_or("", |(_, value)| *value)
     };
-    let arguments: Vec<&str> = [sql].into_iter().chain(PARAMETERS.map(value)).collect();
-    let pool = Pool::new(&runtime, 2).unwrap();
-    let options = Options {
-        parallelism: 16,
-        ..Options::default()
-    };
-    let metadata = table_metadata("query", &arguments)?;
-    let run = pool.run(transport, &metadata, &options)?;
-    assert_eq!(runtime.http().lock().unwrap().live(), 0, "every request was dropped");
-    Ok(run)
-}
-
-pub fn outputs(run: &Run) -> Vec<RecordBatch> {
-    let read = |output: &Vec<u8>| StreamReader::try_new(output.as_slice(), None).unwrap().next().unwrap();
-    run.outputs.iter().map(|output| read(output).unwrap()).collect()
+    let mut call = Call::new(Kind::Table, "query");
+    call.arguments = [sql]
+        .into_iter()
+        .chain(PARAMETERS.map(value))
+        .map(|text| Argument::Text(text.into()))
+        .collect();
+    // Workers waiting for a chunk leave their instance free for another download.
+    call.parallelism = 16;
+    let output = SNOWFLAKE.session(3)?.run(&call, host)?;
+    assert_eq!(output.live_http_requests, 0, "every request was dropped");
+    Ok(output)
 }

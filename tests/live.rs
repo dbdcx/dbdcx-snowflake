@@ -10,11 +10,9 @@ use std::pin::Pin;
 
 use dbdcx::arrow_array::cast::AsArray;
 use dbdcx::arrow_array::types::Decimal128Type;
-use dbdcx_test_core::scheduler::Run;
-use dbdcx_test_core::{HttpRequest, HttpResponse, Result, Transport};
-use dbdcx_test_native::client::HttpClient;
+use dbdcx_driver::{Host, HttpClient, HttpRequest, HttpResponse, Output, Result};
 
-use common::{Credentials, outputs};
+use common::Credentials;
 
 /// The HTTP client, which counts the requests to other servers than that of the account: the downloads of chunks.
 struct Account {
@@ -23,12 +21,12 @@ struct Account {
     downloads: Cell<usize>,
 }
 
-impl Transport for Account {
-    fn send(&self, request: HttpRequest) -> Pin<Box<dyn Future<Output = HttpResponse>>> {
+impl Host for Account {
+    fn start_http(&self, request: HttpRequest) -> Result<Pin<Box<dyn Future<Output = HttpResponse>>>> {
         if !request.url.starts_with(&self.url) {
             self.downloads.set(self.downloads.get() + 1);
         }
-        self.client.send(request)
+        self.client.start_http(request)
     }
 }
 
@@ -41,7 +39,7 @@ impl Account {
         }
     }
 
-    fn run(&self, sql: &str) -> Result<Run> {
+    fn run(&self, sql: &str) -> Result<Output> {
         let (user, token) = (variable("SNOWFLAKE_USER"), variable("SNOWFLAKE_TOKEN"));
         let warehouse = std::env::var("SNOWFLAKE_WAREHOUSE").ok();
         let mut arguments = vec![("account_url", self.url.as_str())];
@@ -78,13 +76,19 @@ fn a_large_result_is_downloaded_in_chunks() {
     let sql = format!(
         "SELECT ROW_NUMBER() OVER (ORDER BY SEQ8()) AS N, RANDSTR(50, RANDOM()) AS S FROM TABLE(GENERATOR(ROWCOUNT => {ROWS}))"
     );
-    let run = account.run(&sql).unwrap();
-    let sum: i128 = outputs(&run)
+    let result = account.run(&sql).unwrap();
+    let sum: i128 = result
+        .batches()
+        .unwrap()
         .iter()
         .flat_map(|batch| batch.column(0).as_primitive::<Decimal128Type>().values().to_vec())
         .sum();
-    assert_eq!(run.reports.iter().map(|r| r.progress).sum::<u64>(), ROWS as u64);
+    assert_eq!(result.progress(), ROWS as u64);
     assert_eq!(sum, ROWS * (ROWS + 1) / 2, "every row arrives once");
     assert!(account.downloads.get() > 1, "{} chunks", account.downloads.get());
-    println!("{} chunks, up to {} at once", account.downloads.get(), run.max_waiting);
+    println!(
+        "{} chunks, up to {} at once",
+        account.downloads.get(),
+        result.run.max_waiting
+    );
 }
