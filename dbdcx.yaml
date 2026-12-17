@@ -1,9 +1,9 @@
-name: dbdcx-snowflake
+name: snowflake
 title: Snowflake
 description: >
   Runs SELECT statements in Snowflake and returns their results, which arrive as Arrow and are decoded in parallel while
   they download.
-version: 0.0.2
+version: 0.0.3
 logo:
   light_theme: logo.svg
   dark_theme: logo-dark.svg

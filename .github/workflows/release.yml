@@ -2,7 +2,7 @@ name: Release
 
 # A tag v<version> of dbdcx.yaml on a commit of main publishes the extension with the workflow of the SDK, once Build
 # of the commit passed: its file, built with -c opt, attested by GitHub and attached to the release of the tag as
-# dbdcx-snowflake-wasm32-wasip1.wasm. That this repository built it, with the workflow of the SDK, checks
+# snowflake-wasm32-wasip1.wasm. That this repository built it, with the workflow of the SDK, checks
 # gh attestation verify <file> --repo <repository> --signer-workflow dbdcx/dbdc-extension-sdk/.github/workflows/extension.yml
 
 on:
