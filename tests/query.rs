@@ -24,13 +24,12 @@ use dbdcx::arrow_array::{
 use dbdcx::arrow_buffer::NullBuffer;
 use dbdcx::arrow_ipc::writer::StreamWriter;
 use dbdcx::arrow_schema::{DataType, Field, Fields};
-use dbdcx_test_core::scheduler::Run;
-use dbdcx_test_core::{HttpRequest, HttpResponse, Result, Transport};
+use dbdcx_driver::{Host, HttpRequest, HttpResponse, Output, Result};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde_json::{Value, json};
 
-use common::{Credentials, outputs};
+use common::Credentials;
 
 const URL: &str = "https://myorg-myaccount.snowflakecomputing.com";
 const STORAGE: &str = "https://storage.example.com/results";
@@ -136,8 +135,8 @@ impl Snowflake {
     }
 }
 
-impl Transport for Snowflake {
-    fn send(&self, request: HttpRequest) -> Pin<Box<dyn Future<Output = HttpResponse>>> {
+impl Host for Snowflake {
+    fn start_http(&self, request: HttpRequest) -> Result<Pin<Box<dyn Future<Output = HttpResponse>>>> {
         let body = self.respond(&request);
         let chunk = request.url.starts_with(STORAGE);
         if chunk {
@@ -149,7 +148,7 @@ impl Transport for Snowflake {
         }
         self.requests.borrow_mut().push(request);
         let gate = self.gate.clone();
-        Box::pin(async move {
+        Ok(Box::pin(async move {
             poll_fn(|cx| {
                 let mut gate = gate.borrow_mut();
                 if !chunk || gate.requested >= gate.needed {
@@ -164,7 +163,7 @@ impl Transport for Snowflake {
                 headers: vec![],
                 body,
             }
-        })
+        }))
     }
 }
 
@@ -173,7 +172,7 @@ fn header(request: &HttpRequest, name: &str) -> Option<String> {
     headers.find(|(n, _)| n == name).map(|(_, value)| value.clone())
 }
 
-fn run(snowflake: &Snowflake, sql: &str) -> Result<Run> {
+fn run(snowflake: &Snowflake, sql: &str) -> Result<Output> {
     common::run(snowflake, sql, &[("account_url", URL)], Some(Credentials::fake()))
 }
 
@@ -205,8 +204,8 @@ fn number_type() -> Value {
 }
 
 /// The values of the column N of every output, sorted.
-fn output_numbers(run: &Run) -> Vec<i128> {
-    let batches = outputs(run);
+fn output_numbers(result: &Output) -> Vec<i128> {
+    let batches = result.batches().unwrap();
     let mut numbers: Vec<_> = batches
         .iter()
         .flat_map(|batch| batch.column(0).as_primitive::<Decimal128Type>().values().to_vec())
@@ -321,14 +320,11 @@ fn every_type_becomes_a_type_of_the_contract() {
     });
     let arrays = columns.iter().map(|(name, _, array)| (*name, array.clone()));
     let snowflake = Snowflake::new(row_type.collect(), vec![(2, stream(&[batch(arrays.collect())]))]);
-    let run = run(&snowflake, "SELECT * FROM t").unwrap();
+    let result = run(&snowflake, "SELECT * FROM t").unwrap();
 
     let names: Vec<_> = columns.iter().map(|(name, ..)| *name).collect();
-    assert_eq!(run.description.columns, names);
-    let outputs = outputs(&run);
-    let [output] = outputs.as_slice() else {
-        panic!("expected one output: {run:?}");
-    };
+    assert_eq!(result.columns(), names);
+    let output = result.one_batch().unwrap();
     let column = |name: &str| output.column_by_name(name).unwrap().clone();
     let data_type = |name: &str| column(name).data_type().clone();
     for name in names {
@@ -383,15 +379,21 @@ fn chunks_are_downloaded_in_parallel() {
     snowflake.chunk_headers = json!({"chunkHeaders": {"x-encryption": "key"}, "qrmk": "unused"});
     // 10 of the 12 chunks have to be requested before one is answered: otherwise this test hangs
     snowflake.gate.borrow_mut().needed = 10;
-    let run = run(&snowflake, "SELECT n FROM t").unwrap();
+    let result = run(&snowflake, "SELECT n FROM t").unwrap();
 
-    assert_eq!(output_numbers(&run), (0..40_030).collect::<Vec<_>>());
-    assert!(outputs(&run).iter().all(|batch| batch.num_rows() <= 16 * 1024));
-    assert_eq!(run.reports.iter().map(|r| r.progress).sum::<u64>(), 40_030);
+    assert_eq!(output_numbers(&result), (0..40_030).collect::<Vec<_>>());
     assert!(
-        run.max_waiting <= 10,
+        result
+            .batches()
+            .unwrap()
+            .iter()
+            .all(|batch| batch.num_rows() <= 16 * 1024)
+    );
+    assert_eq!(result.progress(), 40_030);
+    assert!(
+        result.run.max_waiting <= 10,
         "at most 10 chunks are in flight: {}",
-        run.max_waiting
+        result.run.max_waiting
     );
     let chunks = snowflake.requests(STORAGE);
     assert_eq!(chunks.len(), 12, "every chunk is requested once");
@@ -426,13 +428,15 @@ fn chunks_do_not_have_to_fit_into_the_heap() {
         std::iter::once(first).chain((0..CHUNKS).map(chunk)).collect(),
     );
     snowflake.gate.borrow_mut().needed = CHUNKS as usize;
-    let run = run(&snowflake, "SELECT n FROM t").unwrap();
+    let result = run(&snowflake, "SELECT n FROM t").unwrap();
     let rows = CHUNKS * BATCHES * ROWS;
-    let sum: i128 = outputs(&run)
+    let sum: i128 = result
+        .batches()
+        .unwrap()
         .iter()
         .flat_map(|batch| batch.column(0).as_primitive::<Decimal128Type>().values().to_vec())
         .sum();
-    assert_eq!(run.reports.iter().map(|r| r.progress).sum::<u64>(), rows as u64);
+    assert_eq!(result.progress(), rows as u64);
     assert_eq!(sum, i128::from(rows) * i128::from(rows - 1) / 2);
 }
 
@@ -454,8 +458,8 @@ fn chunks_without_headers_use_the_key_of_the_result() {
     let first = (1, stream(&[numbers(0..1)]));
     let mut snowflake = Snowflake::new(number_type(), vec![first, (1, stream(&[numbers(1..2)]))]);
     snowflake.chunk_headers = json!({"qrmk": "the-key"});
-    let run = run(&snowflake, "SELECT n FROM t").unwrap();
-    assert_eq!(output_numbers(&run), [0, 1]);
+    let result = run(&snowflake, "SELECT n FROM t").unwrap();
+    assert_eq!(output_numbers(&result), [0, 1]);
     let chunks = snowflake.requests(STORAGE);
     let encryption = |name: &str| header(&chunks[0], &format!("x-amz-server-side-encryption-customer-{name}"));
     assert_eq!(encryption("algorithm").as_deref(), Some("AES256"));
@@ -510,8 +514,8 @@ fn every_statement_has_a_session_of_its_own() {
 fn a_long_query_is_awaited() {
     let snowflake = Snowflake::new(number_type(), vec![(3, stream(&[numbers(0..3)]))]);
     snowflake.in_progress.set(3);
-    let run = run(&snowflake, "SELECT n FROM t").unwrap();
-    assert_eq!(output_numbers(&run), [0, 1, 2]);
+    let result = run(&snowflake, "SELECT n FROM t").unwrap();
+    assert_eq!(output_numbers(&result), [0, 1, 2]);
     assert_eq!(
         snowflake.requests("/queries/v1/query-request").len(),
         2,

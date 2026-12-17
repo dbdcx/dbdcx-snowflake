@@ -5,13 +5,10 @@ use dbdcx::arrow_array::cast::AsArray;
 use dbdcx::arrow_array::types::{
     Date32Type, Decimal128Type, Float64Type, Time64MicrosecondType, TimestampMicrosecondType,
 };
-use dbdcx_test_core::Result;
-use dbdcx_test_core::scheduler::Run;
-
-use crate::common::outputs;
+use dbdcx_driver::{Output, Result};
 
 /// Values of every supported type that fakesnow has, as literals.
-pub fn types_survive(run: &dyn Fn(&str) -> Result<Run>) {
+pub fn types_survive(run: &dyn Fn(&str) -> Result<Output>) {
     let columns = [
         ("N", "-1234.56::NUMBER(10, 2)"),
         ("F", "0.5::FLOAT"),
@@ -28,9 +25,9 @@ pub fn types_survive(run: &dyn Fn(&str) -> Result<Run>) {
         .iter()
         .map(|(name, value)| format!("{value} AS {name}"))
         .collect();
-    let run = run(&format!("SELECT {}", select.join(", "))).unwrap();
-    let outputs = outputs(&run);
-    let column = |name: &str| outputs[0].column_by_name(name).unwrap().clone();
+    let result = run(&format!("SELECT {}", select.join(", "))).unwrap();
+    let output = result.one_batch().unwrap();
+    let column = |name: &str| output.column_by_name(name).unwrap().clone();
     assert!(columns.iter().all(|(name, _)| column(name).is_valid(0)));
     assert_eq!(column("N").as_primitive::<Decimal128Type>().value(0), -123_456);
     assert_eq!(column("F").as_primitive::<Float64Type>().value(0), 0.5);
@@ -49,8 +46,8 @@ pub fn types_survive(run: &dyn Fn(&str) -> Result<Run>) {
     assert_eq!(json, "{\"a\":1}");
 }
 
-pub fn a_query_without_rows_has_no_output(run: &dyn Fn(&str) -> Result<Run>) {
-    let run = run("SELECT 1 AS N WHERE FALSE").unwrap();
-    assert_eq!(run.description.columns, ["N"]);
-    assert!(run.outputs.is_empty());
+pub fn a_query_without_rows_has_no_output(run: &dyn Fn(&str) -> Result<Output>) {
+    let result = run("SELECT 1 AS N WHERE FALSE").unwrap();
+    assert_eq!(result.columns(), ["N"]);
+    assert!(result.run.outputs.is_empty());
 }
