@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="misc/logo/banner-dark-theme.svg">
-    <img src="misc/logo/banner-light-theme.svg" alt="Database.com Extensions" width="220">
+    <img src="misc/logo/banner-light-theme.svg" alt="Database.com Extensions" width="300">
   </picture>
 </p>
 <p align="center"><strong>Snowflake</strong></p>
