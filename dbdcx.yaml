@@ -31,6 +31,9 @@ functions:
   - name: query
     kind: table
     description: "Runs a SELECT statement in Snowflake and returns its result: query(sql)."
+    parameters:
+      - name: sql
+        type: varchar
 
 examples:
   - title: Query a sample table
