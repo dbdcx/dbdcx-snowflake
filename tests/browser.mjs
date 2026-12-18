@@ -3,10 +3,10 @@
 
 export default ({ run, server, assert, assertEqual }) => {
     // sql, account_url, user, token, warehouse, database, schema
-    const query = (sql, { database = '', schema = '' } = {}) =>
+    const query = (sql, { database = null, schema = null } = {}) =>
         run({
             name: 'snowflake_arrow',
-            arguments: [sql, server, 'JANE', 'the-access-token', '', database, schema],
+            arguments: [sql, server, 'JANE', 'the-access-token', null, database, schema],
         });
 
     const failure = async promise => {
@@ -31,7 +31,7 @@ export default ({ run, server, assert, assertEqual }) => {
             const result = await run({
                 name: 'snowflake_jsonv2',
                 arguments: ['SELECT ID, PRICE FROM ORDERS ORDER BY ID', server, 'JANE',
-                    'the-access-token', '', 'LAKE', 'SALES'],
+                    'the-access-token', null, 'LAKE', 'SALES'],
             });
             assertEqual(result.columns, ['ID', 'PRICE'], 'the SQL API column names');
             assertEqual(result.rows, [['1', '9.99'], ['2', '0.50'], ['3', null]], 'decimal values and NULL');

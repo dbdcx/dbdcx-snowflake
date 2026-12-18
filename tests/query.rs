@@ -478,6 +478,7 @@ fn every_statement_has_a_session_of_its_own() {
     let arguments = [
         ("account_url", "https://myorg-myaccount.snowflakecomputing.com/"),
         ("warehouse", "WH & more"),
+        ("database", ""),
         ("role", "ANALYST"),
     ];
     common::run(
