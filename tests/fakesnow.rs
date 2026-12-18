@@ -1,4 +1,4 @@
-//! `query(sql)` against fakesnow (https://github.com/tekumara/fakesnow), which speaks the protocol of the drivers and
+//! Both functions against fakesnow (https://github.com/tekumara/fakesnow), which speaks the protocol of the drivers and
 //! returns Arrow. It never splits a result into chunks: tests/query.rs does.
 
 mod cases;
@@ -41,8 +41,18 @@ impl Fakesnow {
     }
 
     fn run(&self, sql: &str, arguments: &[(&str, &str)]) -> Result<Output> {
+        self.run_function("snowflake_arrow", sql, arguments)
+    }
+
+    fn run_function(&self, function: &str, sql: &str, arguments: &[(&str, &str)]) -> Result<Output> {
         let arguments = [&[("account_url", self.url.as_str())], arguments].concat();
-        common::run(&HttpClient::default(), sql, &arguments, Some(Credentials::fake()))
+        common::run(
+            &HttpClient::default(),
+            function,
+            sql,
+            &arguments,
+            Some(Credentials::fake()),
+        )
     }
 }
 
@@ -105,4 +115,39 @@ fn errors_are_reported_when_the_query_is_planned() {
     );
     let error = fakesnow.run("SHOW TABLES", &[]).unwrap_err();
     assert!(error.0.contains("only SELECT statements"), "{error:?}");
+}
+
+#[test]
+fn jsonv2_types_and_empty_results() {
+    let fakesnow = Fakesnow::start();
+    let run = |sql: &str| fakesnow.run_function("snowflake_jsonv2", sql, &[]);
+    cases::types_survive(&run);
+    cases::a_query_without_rows_has_no_output(&run);
+    assert!(run("DROP TABLE LAKE.SALES.ORDERS").unwrap_err().0.contains("SELECT"));
+}
+
+#[test]
+fn jsonv2_session_context_and_nulls() {
+    let fakesnow = Fakesnow::start();
+    let args = [("database", "LAKE"), ("schema", "SALES")];
+    let result = fakesnow
+        .run_function("snowflake_jsonv2", "SELECT PRICE FROM ORDERS ORDER BY ID;", &args)
+        .unwrap();
+    let output = result.one_batch().unwrap();
+    let prices: Vec<_> = output.column(0).as_primitive::<Decimal128Type>().iter().collect();
+    assert_eq!(prices, [Some(999), Some(50), None]);
+}
+
+#[test]
+fn jsonv2_partitions() {
+    let sql = "SELECT SEQ4() AS N FROM TABLE(GENERATOR(ROWCOUNT => 23001)) -- trailing comment";
+    let result = Fakesnow::start().run_function("snowflake_jsonv2", sql, &[]).unwrap();
+    let batches = result.batches().unwrap();
+    let mut numbers = batches
+        .iter()
+        .flat_map(|b| b.column(0).as_primitive::<Decimal128Type>().values().iter().copied())
+        .collect::<Vec<_>>();
+    numbers.sort_unstable();
+    assert_eq!(numbers, (0..23_001).collect::<Vec<_>>());
+    assert!(batches.len() >= 3);
 }

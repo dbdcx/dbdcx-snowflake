@@ -1,21 +1,44 @@
 name: snowflake
 title: Snowflake
 description: >
-  Runs SELECT statements in Snowflake and returns their results, which arrive as Arrow and are decoded in parallel while
-  they download.
+  Runs SELECT statements in Snowflake through the Arrow connector or the JSONv2 SQL API.
 version: 0.0.3
 logo:
   light_theme: logo.svg
   dark_theme: logo-dark.svg
 
 functions:
-  - name: query
+  - name: snowflake_arrow
     kind: table
     description: >
-      Runs a SELECT statement in Snowflake and returns its result: query(sql, account_url, user, token), where
-      account_url is that of the account, e.g. https://myorg-myaccount.snowflakecomputing.com, and token a programmatic
-      access token of the user. Arguments are not secret: hosts may show the token. Optional: warehouse, database,
-      schema and role, by default those of the user.
+      Queries Snowflake using the connector protocol and decodes Arrow chunks in parallel.
+      The host may expose the programmatic access token in plans or logs.
+    parameters:
+      - name: sql
+        type: varchar
+      - name: account_url
+        type: varchar
+      - name: user
+        type: varchar
+      - name: token
+        type: varchar
+      - name: warehouse
+        type: varchar
+        optional: true
+      - name: database
+        type: varchar
+        optional: true
+      - name: schema
+        type: varchar
+        optional: true
+      - name: role
+        type: varchar
+        optional: true
+  - name: snowflake_jsonv2
+    kind: table
+    description: >
+      Queries Snowflake through the SQL API and decodes JSONv2 results into Arrow batches.
+      The host may expose the programmatic access token in plans or logs.
     parameters:
       - name: sql
         type: varchar
@@ -41,11 +64,11 @@ functions:
 examples:
   - title: Query a sample table
     description: Reads ten customers of the sample data of Snowflake.
-    function: query
+    function: snowflake_arrow
     statements:
       - |
         SELECT *
-        FROM query(
+        FROM snowflake_arrow(
           'SELECT c_name, c_acctbal FROM snowflake_sample_data.tpch_sf1.customer LIMIT 10',
           'https://myorg-myaccount.snowflakecomputing.com',
           'JANE',

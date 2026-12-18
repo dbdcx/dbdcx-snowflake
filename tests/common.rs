@@ -1,4 +1,4 @@
-//! Shared by the tests: runs `query` through `dbdcx-driver`.
+//! Shared by the tests: runs both functions through `dbdcx-driver`.
 
 #![allow(dead_code)]
 
@@ -31,7 +31,7 @@ impl Credentials<'_> {
     }
 }
 
-/// The parameters of `query` after `sql`, in their order.
+/// The shared parameters after `sql`, in their order.
 const PARAMETERS: [&str; 7] = [
     "account_url",
     "user",
@@ -42,9 +42,14 @@ const PARAMETERS: [&str; 7] = [
     "role",
 ];
 
-/// Runs `query` with these arguments after `sql`, by their names. Those that are not given are NULL, and the optional
-/// ones at the end are left out.
-pub fn run(host: &dyn Host, sql: &str, arguments: &[(&str, &str)], credentials: Option<Credentials>) -> Result<Output> {
+/// Runs the named table function. Pass NULL for missing arguments and omit trailing optional arguments.
+pub fn run(
+    host: &dyn Host,
+    function: &str,
+    sql: &str,
+    arguments: &[(&str, &str)],
+    credentials: Option<Credentials>,
+) -> Result<Output> {
     let mut named = arguments.to_vec();
     if let Some(Credentials { user, token }) = credentials {
         named.extend([("user", user), ("token", token)]);
@@ -53,7 +58,7 @@ pub fn run(host: &dyn Host, sql: &str, arguments: &[(&str, &str)], credentials: 
         Some((_, value)) => Argument::Text(value.to_string()),
         None => Argument::Null,
     };
-    let mut call = Call::new(Kind::Table, "query");
+    let mut call = Call::new(Kind::Table, function);
     call.arguments = [Argument::Text(sql.into())]
         .into_iter()
         .chain(PARAMETERS.map(argument))

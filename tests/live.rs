@@ -1,4 +1,4 @@
-//! `query` against a Snowflake account. Not part of `bazel test //...`: it needs an account and uses its warehouse.
+//! Both functions against a Snowflake account. Not part of `bazel test //...`: it needs an account and uses its warehouse.
 //! docs/snowflake.md says how to run it.
 
 mod cases;
@@ -40,6 +40,10 @@ impl Account {
     }
 
     fn run(&self, sql: &str) -> Result<Output> {
+        self.run_function("snowflake_arrow", sql)
+    }
+
+    fn run_function(&self, function: &str, sql: &str) -> Result<Output> {
         let (user, token) = (variable("SNOWFLAKE_USER"), variable("SNOWFLAKE_TOKEN"));
         let warehouse = std::env::var("SNOWFLAKE_WAREHOUSE").ok();
         let mut arguments = vec![("account_url", self.url.as_str())];
@@ -48,7 +52,7 @@ impl Account {
             user: &user,
             token: &token,
         };
-        common::run(self, sql, &arguments, Some(credentials))
+        common::run(self, function, sql, &arguments, Some(credentials))
     }
 }
 
@@ -91,4 +95,11 @@ fn a_large_result_is_downloaded_in_chunks() {
         account.downloads.get(),
         result.run.max_waiting
     );
+}
+
+#[test]
+fn jsonv2_types_survive() {
+    let account = Account::from_environment();
+    cases::types_survive(&|sql| account.run_function("snowflake_jsonv2", sql));
+    assert_eq!(account.downloads.get(), 0);
 }

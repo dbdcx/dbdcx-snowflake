@@ -8,8 +8,9 @@
 
 ---
 
-A [dbdcx](https://github.com/dbdcx/dbdc-extension-sdk) extension that queries Snowflake: `query(sql, account_url,
-user, token)` runs a `SELECT` statement and returns its result. [More](docs/snowflake.md).
+A [dbdcx](https://github.com/dbdcx/dbdc-extension-sdk) extension with two Snowflake table functions.
+Use `snowflake_arrow` for the connector protocol or `snowflake_jsonv2` for the SQL API in browsers.
+Both support federated queries. [Arguments and examples](docs/snowflake.md).
 
 ```sh
 bazel build //:snowflake   # bazel-bin/snowflake.wasm

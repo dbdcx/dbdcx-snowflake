@@ -1,21 +1,26 @@
-//! The table function `query(sql, account_url, user, token)`: runs a query in Snowflake and returns its result.
+//! The snowflake_arrow and snowflake_jsonv2 table functions run SELECT statements in Snowflake.
 //!
-//! Planning asks Snowflake for the columns of the query without running it. Execution runs the query, and its task
-//! downloads the parts of the result as Arrow: a morsel generator starts the downloads and hands each over when its
-//! response begins, and workers decode the parts while they arrive. docs/snowflake.md has the arguments.
+//! Planning discovers the columns using describeOnly for the connector or a zero-row query for the SQL API.
+//! Execution downloads Arrow chunks in parallel or decodes JSONv2 partitions into Arrow batches.
+//! See docs/snowflake.md for the arguments and limits of each transport.
 
 #![forbid(unsafe_code)]
 
 mod api;
 mod part;
+mod sql_api;
 mod types;
 
 use std::sync::Arc;
 
 use dbdcx::Error;
 use dbdcx::arrow_buffer::Buffer;
+use dbdcx::arrow_ipc::reader::StreamReader;
 use dbdcx::arrow_schema::Schema;
-use dbdcx::functions::{Description, Function, HostContext, Metadata, MorselGenerator, Scheduler, Task, Unit, Worker};
+use dbdcx::functions::{
+    Description, FederationDescription, Function, HostContext, Metadata, MorselGenerator, QualifiedName, Scheduler,
+    Task, Unit, Worker,
+};
 use dbdcx::runtime::logging::{self, Level};
 use futures::stream::{self, StreamExt};
 use serde::Serialize;
@@ -34,8 +39,8 @@ const MAX_WORKERS: u32 = 10;
 /// exceed 16 MiB.
 const OUTPUT_ROWS: usize = 16 * 1024;
 
-/// The function. Its task downloads the parts of the result.
-struct Query;
+/// Both exports share the federation contract. The selector fixes the protocol for planning and execution.
+pub struct Query<const JSONV2: bool>;
 
 /// What the morsel generator needs: the parts and the headers of their URLs.
 type Downloads = (Vec<Part>, ChunkHeaders);
@@ -62,11 +67,50 @@ fn schema(columns: &[Column]) -> Result<Schema, Error> {
     Ok(Schema::new(fields))
 }
 
-impl Function for Query {
+/// Quote each identifier separately. A dot in a table name is part of that identifier.
+fn table_sql(name: &QualifiedName) -> Result<String, Error> {
+    if name.database.is_some() && name.schema.is_none() {
+        return Err(Error::new("a database-qualified table needs a schema"));
+    }
+    let parts = [name.database.as_ref(), name.schema.as_ref(), Some(&name.table)];
+    let quoted = parts
+        .into_iter()
+        .flatten()
+        .map(|part| format!("\"{}\"", part.replace('"', "\"\"")))
+        .collect::<Vec<_>>();
+    Ok(format!("SELECT * FROM {}", quoted.join(".")))
+}
+
+/// The host binds a pushed result by position. Its aliases may differ from Snowflake's.
+fn check_result_schema(bytes: &[u8], columns: &[Column]) -> Result<(), Error> {
+    let expected = StreamReader::try_new(bytes, None)
+        .map_err(|e| Error::new(format!("invalid federation schema: {e}")))?
+        .schema();
+    let actual = schema(columns)?;
+    let types = actual.fields().iter().map(|field| field.data_type());
+    if types.ne(expected.fields().iter().map(|field| field.data_type())) {
+        return Err(Error::new(format!(
+            "unexpected federation schema: {actual}, expected {expected}"
+        )));
+    }
+    Ok(())
+}
+
+impl<const JSONV2: bool> Function for Query<JSONV2> {
     async fn describe_call(metadata: &Metadata, cx: &HostContext) -> Result<Description, Error> {
-        let sql = metadata.string_argument(0)?;
-        let columns = Connection::new(metadata)?.describe(&sql, cx).await?;
+        let name = metadata.federation().map(|request| request.table_name);
+        let sql = match &name {
+            Some(table) => table_sql(table)?,
+            None => metadata.string_argument(0)?,
+        };
+        let columns = Connection::new(metadata)?.describe::<JSONV2>(&sql, cx).await?;
         Ok(Description {
+            federation: Some(FederationDescription {
+                dialect: "snowflake".into(),
+                qualified_name: name,
+                // Session defaults also affect unqualified names in raw SQL.
+                target_properties: None,
+            }),
             plan_data: Some(to_json(&columns)?),
             progress: Unit::Rows,
             ..Description::from_schema(&schema(&columns)?)?
@@ -75,8 +119,21 @@ impl Function for Query {
 
     async fn run(metadata: &Metadata, scheduler: &mut Scheduler) -> Result<(), Error> {
         let sql = metadata.string_argument(0)?;
-        let planned: Vec<Column> = from_json(metadata.plan_data().ok_or("the call was not planned")?)?;
-        let result = Connection::new(metadata)?.query(&sql, scheduler).await?;
+        let connection = Connection::new(metadata)?;
+        // A combined scan has a new SQL statement and result schema, without either source plan.
+        let planned: Vec<Column> = match metadata.plan_data() {
+            Some(plan) => from_json(plan)?,
+            None => {
+                let bytes = metadata.result_schema().ok_or("the call was not planned")?;
+                let columns = connection.describe::<JSONV2>(&sql, scheduler).await?;
+                check_result_schema(bytes, &columns)?;
+                columns
+            }
+        };
+        if JSONV2 {
+            return connection.run_json(&sql, &planned, scheduler).await;
+        }
+        let result = connection.query(&sql, scheduler).await?;
         if result.columns != planned {
             return Err(Error::new("the columns of the query changed since it was planned"));
         }
@@ -140,6 +197,9 @@ async fn decode(columns: &Buffer, worker: &mut Worker) -> Result<Vec<u8>, Error>
     Ok(Vec::new())
 }
 
+// The registration section is Wasm-specific. Clippy builds the driver as a native library.
+#[cfg(target_arch = "wasm32")]
 dbdcx::export! {
-    table "query" => Query,
+    table "snowflake_arrow" => Query<false>,
+    table "snowflake_jsonv2" => Query<true>,
 }

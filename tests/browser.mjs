@@ -1,11 +1,11 @@
-// `query` in a browser against fakesnow: the extension runs on the browser test host of the SDK, each instance in a
+// Both table functions in a browser against fakesnow: the extension runs on the browser test host of the SDK, each instance in a
 // Web Worker, and its requests are sent with fetch. The same queries as natively (tests/cases.rs, tests/fakesnow.rs).
 
 export default ({ run, server, assert, assertEqual }) => {
     // sql, account_url, user, token, warehouse, database, schema
     const query = (sql, { database = null, schema = null } = {}) =>
         run({
-            name: 'query',
+            name: 'snowflake_arrow',
             arguments: [sql, server, 'JANE', 'the-access-token', null, database, schema],
         });
 
@@ -25,6 +25,17 @@ export default ({ run, server, assert, assertEqual }) => {
             assertEqual(result.columns, ['ID', 'PRICE'], 'the columns are known when the query is planned');
             assertEqual(result.rows, [['1', '9.99'], ['2', '0.50'], ['3', null]], 'the rows of the table');
             assertEqual(result.liveRequests, 0, 'the extension dropped every request');
+        });
+
+        it('queries a table with JSONv2 in the browser', async () => {
+            const result = await run({
+                name: 'snowflake_jsonv2',
+                arguments: ['SELECT ID, PRICE FROM ORDERS ORDER BY ID', server, 'JANE',
+                    'the-access-token', null, 'LAKE', 'SALES'],
+            });
+            assertEqual(result.columns, ['ID', 'PRICE'], 'the SQL API column names');
+            assertEqual(result.rows, [['1', '9.99'], ['2', '0.50'], ['3', null]], 'decimal values and NULL');
+            assertEqual(result.liveRequests, 0, 'all requests were dropped');
         });
 
         it('keeps the types', async () => {
