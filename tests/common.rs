@@ -42,25 +42,26 @@ const PARAMETERS: [&str; 7] = [
     "role",
 ];
 
-/// Runs `query` with these arguments after `sql`, by their names. Those that are not given are empty, which the
-/// extension takes as left out.
+/// Runs `query` with these arguments after `sql`, by their names. Those that are not given are NULL, and the optional
+/// ones at the end are left out.
 pub fn run(host: &dyn Host, sql: &str, arguments: &[(&str, &str)], credentials: Option<Credentials>) -> Result<Output> {
     let mut named = arguments.to_vec();
     if let Some(Credentials { user, token }) = credentials {
         named.extend([("user", user), ("token", token)]);
     }
-    let value = |parameter: &str| {
-        named
-            .iter()
-            .find(|(name, _)| *name == parameter)
-            .map_or("", |(_, value)| *value)
+    let argument = |parameter: &str| match named.iter().find(|(name, _)| *name == parameter) {
+        Some((_, value)) => Argument::Text(value.to_string()),
+        None => Argument::Null,
     };
     let mut call = Call::new(Kind::Table, "query");
-    call.arguments = [sql]
+    call.arguments = [Argument::Text(sql.into())]
         .into_iter()
-        .chain(PARAMETERS.map(value))
-        .map(|text| Argument::Text(text.into()))
+        .chain(PARAMETERS.map(argument))
         .collect();
+    // sql, account_url, user and token are required
+    while call.arguments.len() > 4 && matches!(call.arguments.last(), Some(Argument::Null)) {
+        call.arguments.pop();
+    }
     // Workers waiting for a chunk leave their instance free for another download.
     call.parallelism = 16;
     let output = SNOWFLAKE.session(3)?.run(&call, host)?;

@@ -113,18 +113,13 @@ pub struct QueryResult {
 impl Connection {
     /// From the arguments after the SQL: account_url, user and token, then warehouse, database, schema and role.
     pub fn new(metadata: &Metadata) -> Result<Self, Error> {
-        let count = metadata.root().arguments().map_or(0, |arguments| arguments.len());
-        if count > 8 {
-            return Err(Error::new(
-                "query has the arguments sql, account_url, user, token, warehouse, database, schema and role",
-            ));
-        }
-        // None for an argument that the call left out, NULL or empty
-        let argument = |position: usize| match position < count {
-            true => Ok(metadata
-                .optional_string_argument(position)?
-                .filter(|value| !value.is_empty())),
-            false => Ok::<_, Error>(None),
+        // None for an argument that is NULL, also for an optional parameter that the call left out, or empty
+        let argument = |position: usize| {
+            Ok::<_, Error>(
+                metadata
+                    .optional_string_argument(position)?
+                    .filter(|value| !value.is_empty()),
+            )
         };
         let url = argument(1)?.ok_or("query needs account_url, e.g. https://myorg-myaccount.snowflakecomputing.com")?;
         let user = argument(2)?.ok_or("query needs user")?;

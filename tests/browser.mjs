@@ -3,10 +3,10 @@
 
 export default ({ run, server, assert, assertEqual }) => {
     // sql, account_url, user, token, warehouse, database, schema
-    const query = (sql, { database = '', schema = '' } = {}) =>
+    const query = (sql, { database = null, schema = null } = {}) =>
         run({
             name: 'query',
-            arguments: [sql, server, 'JANE', 'the-access-token', '', database, schema],
+            arguments: [sql, server, 'JANE', 'the-access-token', null, database, schema],
         });
 
     const failure = async promise => {
