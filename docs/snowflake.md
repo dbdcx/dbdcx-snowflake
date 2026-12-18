@@ -30,6 +30,18 @@ the host may show it in plans, logs and listings.
 The host has to grant the origin of `account_url` and that of the storage where Snowflake keeps results of the account,
 which `SELECT SYSTEM$ALLOWLIST()` lists as `STAGE`.
 
+## Query federation
+
+A host can also use `query` as a federation driver for the `snowflake` dialect.
+For table discovery it sends a table name instead of SQL. The driver quotes each identifier and describes
+`SELECT * FROM <table>` in the session selected by the arguments. Pass the exact stored name, e.g. `CUSTOMERS`
+for a table created without quotes. A dot in a single identifier is part of the name.
+
+The host can combine sources when every argument after `sql` matches, including the credentials and session defaults.
+For example, it can join a discovered table with a raw SELECT and send one statement for execution.
+The combined statement has no source plan. The driver describes it once more to enforce the SELECT restriction
+and compare its Arrow types with the host's expected types in column order. A mismatch fails before execution.
+
 ## Types
 
 | Snowflake | Output |
@@ -50,7 +62,6 @@ Other types are an error: cast them in the query.
 - Snowflake does not document the protocol. The login names the Go driver, because the format of results depends on it.
 - A query that runs longer than its session token, about an hour, fails: sessions are not renewed.
 - A canceled query keeps running in Snowflake: extensions cannot send requests while they are canceled.
-- The module has no `dbdcx-manifest` section yet, the SDK has no tool to embed it.
 
 ## Log
 

@@ -14,8 +14,12 @@ use std::sync::Arc;
 
 use dbdcx::Error;
 use dbdcx::arrow_buffer::Buffer;
+use dbdcx::arrow_ipc::reader::StreamReader;
 use dbdcx::arrow_schema::Schema;
-use dbdcx::functions::{Description, Function, HostContext, Metadata, MorselGenerator, Scheduler, Task, Unit, Worker};
+use dbdcx::functions::{
+    Description, FederationDescription, Function, HostContext, Metadata, MorselGenerator, QualifiedName, Scheduler,
+    Task, Unit, Worker,
+};
 use dbdcx::runtime::logging::{self, Level};
 use futures::stream::{self, StreamExt};
 use serde::Serialize;
@@ -35,7 +39,7 @@ const MAX_WORKERS: u32 = 10;
 const OUTPUT_ROWS: usize = 16 * 1024;
 
 /// The function. Its task downloads the parts of the result.
-struct Query;
+pub struct Query;
 
 /// What the morsel generator needs: the parts and the headers of their URLs.
 type Downloads = (Vec<Part>, ChunkHeaders);
@@ -62,11 +66,50 @@ fn schema(columns: &[Column]) -> Result<Schema, Error> {
     Ok(Schema::new(fields))
 }
 
+/// Quote each identifier separately. A dot in a table name is part of that identifier.
+fn table_sql(name: &QualifiedName) -> Result<String, Error> {
+    if name.database.is_some() && name.schema.is_none() {
+        return Err(Error::new("a database-qualified table needs a schema"));
+    }
+    let parts = [name.database.as_ref(), name.schema.as_ref(), Some(&name.table)];
+    let quoted = parts
+        .into_iter()
+        .flatten()
+        .map(|part| format!("\"{}\"", part.replace('"', "\"\"")))
+        .collect::<Vec<_>>();
+    Ok(format!("SELECT * FROM {}", quoted.join(".")))
+}
+
+/// The host binds a pushed result by position. Its aliases may differ from Snowflake's.
+fn check_result_schema(bytes: &[u8], columns: &[Column]) -> Result<(), Error> {
+    let expected = StreamReader::try_new(bytes, None)
+        .map_err(|e| Error::new(format!("invalid federation schema: {e}")))?
+        .schema();
+    let actual = schema(columns)?;
+    let types = actual.fields().iter().map(|field| field.data_type());
+    if types.ne(expected.fields().iter().map(|field| field.data_type())) {
+        return Err(Error::new(format!(
+            "unexpected federation schema: {actual}, expected {expected}"
+        )));
+    }
+    Ok(())
+}
+
 impl Function for Query {
     async fn describe_call(metadata: &Metadata, cx: &HostContext) -> Result<Description, Error> {
-        let sql = metadata.string_argument(0)?;
+        let name = metadata.federation().map(|request| request.table_name);
+        let sql = match &name {
+            Some(table) => table_sql(table)?,
+            None => metadata.string_argument(0)?,
+        };
         let columns = Connection::new(metadata)?.describe(&sql, cx).await?;
         Ok(Description {
+            federation: Some(FederationDescription {
+                dialect: "snowflake".into(),
+                qualified_name: name,
+                // Session defaults also affect unqualified names in raw SQL.
+                target_properties: None,
+            }),
             plan_data: Some(to_json(&columns)?),
             progress: Unit::Rows,
             ..Description::from_schema(&schema(&columns)?)?
@@ -75,8 +118,18 @@ impl Function for Query {
 
     async fn run(metadata: &Metadata, scheduler: &mut Scheduler) -> Result<(), Error> {
         let sql = metadata.string_argument(0)?;
-        let planned: Vec<Column> = from_json(metadata.plan_data().ok_or("the call was not planned")?)?;
-        let result = Connection::new(metadata)?.query(&sql, scheduler).await?;
+        let connection = Connection::new(metadata)?;
+        // A combined scan has a new SQL statement and result schema, without either source plan.
+        let planned: Vec<Column> = match metadata.plan_data() {
+            Some(plan) => from_json(plan)?,
+            None => {
+                let bytes = metadata.result_schema().ok_or("the call was not planned")?;
+                let columns = connection.describe(&sql, scheduler).await?;
+                check_result_schema(bytes, &columns)?;
+                columns
+            }
+        };
+        let result = connection.query(&sql, scheduler).await?;
         if result.columns != planned {
             return Err(Error::new("the columns of the query changed since it was planned"));
         }
@@ -140,6 +193,8 @@ async fn decode(columns: &Buffer, worker: &mut Worker) -> Result<Vec<u8>, Error>
     Ok(Vec::new())
 }
 
+// The registration section is Wasm-specific. Clippy builds the driver as a native library.
+#[cfg(target_arch = "wasm32")]
 dbdcx::export! {
     table "query" => Query,
 }
