@@ -2,7 +2,7 @@ name: snowflake
 title: Snowflake
 description: >
   Runs SELECT statements in Snowflake through the Arrow connector or the JSONv2 SQL API.
-version: 0.0.3
+version: 0.0.4
 logo:
   light_theme: logo.svg
   dark_theme: logo-dark.svg
