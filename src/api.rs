@@ -25,7 +25,7 @@ use crate::types::Column;
 /// `APPLICATION` and the user agent say what this client is.
 const CLIENT: (&str, &str) = ("Go", "2.4.0");
 const APPLICATION: &str = "dbdcx_snowflake";
-const USER_AGENT: &str = "dbdcx-snowflake/0.1.0";
+pub(crate) const USER_AGENT: &str = "dbdcx-snowflake/0.1.0";
 /// The most MB of a chunk before its compression, the smallest value that Snowflake allows (default 160). Hosts may
 /// limit the size of responses.
 const CHUNK_MB: u32 = 16;
@@ -37,12 +37,12 @@ const STATEMENT_TYPE_SELECT: i64 = 0x1000;
 
 /// The account, the login and the context of sessions, from the arguments of the call.
 pub struct Connection {
-    url: String,
+    pub(crate) url: String,
     user: String,
     /// A programmatic access token of the user
-    token: String,
+    pub(crate) token: String,
     /// The parameters of the login with the warehouse, database, schema and role
-    context: Vec<(&'static str, String)>,
+    pub(crate) context: Vec<(&'static str, String)>,
 }
 
 /// The token of a session, good for about an hour.
@@ -141,8 +141,11 @@ impl Connection {
         })
     }
 
-    /// The columns of a query, without running it. Other statements are an error.
-    pub async fn describe(&self, sql: &str, cx: &HostContext) -> Result<Vec<Column>, Error> {
+    /// Describe a query with the connector protocol or a zero-row SQL API statement.
+    pub async fn describe<const JSONV2: bool>(&self, sql: &str, cx: &HostContext) -> Result<Vec<Column>, Error> {
+        if JSONV2 {
+            return self.describe_json(sql, cx).await;
+        }
         let data = self.execute(sql, true, cx).await?;
         if data.statement_type_id != Some(STATEMENT_TYPE_SELECT) {
             return Err(Error::new("only SELECT statements can be queried"));

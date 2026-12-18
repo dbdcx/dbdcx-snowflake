@@ -1,4 +1,4 @@
-//! `query` against a Snowflake of scripted responses: what fakesnow does not do (tests/fakesnow.rs). The responses
+//! Both functions against a Snowflake of scripted responses: what fakesnow does not do (tests/fakesnow.rs). The responses
 //! are what the Go driver of Snowflake reads, https://github.com/snowflakedb/gosnowflake.
 
 mod common;
@@ -173,7 +173,13 @@ fn header(request: &HttpRequest, name: &str) -> Option<String> {
 }
 
 fn run(snowflake: &Snowflake, sql: &str) -> Result<Output> {
-    common::run(snowflake, sql, &[("account_url", URL)], Some(Credentials::fake()))
+    common::run(
+        snowflake,
+        "snowflake_arrow",
+        sql,
+        &[("account_url", URL)],
+        Some(Credentials::fake()),
+    )
 }
 
 fn stream(batches: &[RecordBatch]) -> Vec<u8> {
@@ -474,7 +480,14 @@ fn every_statement_has_a_session_of_its_own() {
         ("warehouse", "WH & more"),
         ("role", "ANALYST"),
     ];
-    common::run(&snowflake, "SELECT n FROM t", &arguments, Some(Credentials::fake())).unwrap();
+    common::run(
+        &snowflake,
+        "snowflake_arrow",
+        "SELECT n FROM t",
+        &arguments,
+        Some(Credentials::fake()),
+    )
+    .unwrap();
 
     // Planning and execution: a login, a statement, the end of the session
     let paths = ["/session/v1/login-request", "/queries/v1/query-request", "/session"];
@@ -564,13 +577,129 @@ fn a_result_that_does_not_fit_the_plan_fails() {
 #[test]
 fn the_account_and_the_login_are_required() {
     let snowflake = Snowflake::new(number_type(), vec![]);
-    let error = common::run(&snowflake, "SELECT 1", &[], Some(Credentials::fake())).unwrap_err();
+    let error = common::run(
+        &snowflake,
+        "snowflake_arrow",
+        "SELECT 1",
+        &[],
+        Some(Credentials::fake()),
+    )
+    .unwrap_err();
     assert!(error.0.contains("query needs account_url"), "{error:?}");
     let arguments = [("account_url", URL)];
-    let error = common::run(&snowflake, "SELECT 1", &arguments, None).unwrap_err();
+    let error = common::run(&snowflake, "snowflake_arrow", "SELECT 1", &arguments, None).unwrap_err();
     assert!(error.0.contains("query needs user"), "{error:?}");
     let arguments = [("account_url", URL), ("user", common::USER)];
-    let error = common::run(&snowflake, "SELECT 1", &arguments, None).unwrap_err();
+    let error = common::run(&snowflake, "snowflake_arrow", "SELECT 1", &arguments, None).unwrap_err();
     assert!(error.0.contains("query needs token"), "{error:?}");
     assert!(snowflake.requests.borrow().is_empty());
+}
+
+struct SqlApi {
+    next: Cell<usize>,
+    failure: bool,
+}
+
+impl Host for SqlApi {
+    fn start_http(&self, request: HttpRequest) -> Result<Pin<Box<dyn Future<Output = HttpResponse>>>> {
+        let step = self.next.get();
+        self.next.set(step + 1);
+        assert!(request.url.starts_with(&format!("{URL}/api/v2/statements")));
+        assert!(!request.url.contains(common::TOKEN));
+        assert_eq!(
+            header(&request, "Authorization"),
+            Some(format!("Bearer {}", common::TOKEN))
+        );
+        assert_eq!(
+            header(&request, "X-Snowflake-Authorization-Token-Type").as_deref(),
+            Some("PROGRAMMATIC_ACCESS_TOKEN")
+        );
+        let id = "01020304-2222-3333-4444-550011223344";
+        let result = |rows, data: Value| {
+            json!({
+                "resultSetMetaData": {
+                    "numRows":rows, "format":"jsonv2", "rowType":[{"name":"N","type":"fixed","precision":38,"scale":0}],
+                    "partitionInfo":[{"rowCount":rows}]
+                },
+                "statementHandle":id, "data":data
+            })
+        };
+        let (status, body) = if self.failure {
+            (
+                401,
+                json!({"code":"390146", "message":format!("rejected {}", common::TOKEN)}),
+            )
+        } else if step == 1 {
+            assert_eq!(request.method, "GET");
+            assert_eq!(request.url, format!("{URL}/api/v2/statements/{id}"));
+            (200, result(0, json!([])))
+        } else {
+            assert_eq!(request.method, "POST");
+            let body: Value = serde_json::from_slice(&request.body).unwrap();
+            assert_eq!(body["database"], "LAKE");
+            assert_eq!(body["schema"], "SALES");
+            assert_eq!(body["warehouse"], "WH");
+            assert_eq!(body["role"], "ANALYST");
+            assert!(!body.to_string().contains(common::TOKEN));
+            if step == 0 {
+                assert!(body["statement"].as_str().unwrap().ends_with("LIMIT 0"));
+                (
+                    202,
+                    json!({"statementHandle":id, "statementStatusUrl":"https://other.invalid/token"}),
+                )
+            } else {
+                assert_eq!(body["statement"], "SELECT N FROM ORDERS");
+                (200, result(1, json!([["99999999999999999999999999999999999999"]])))
+            }
+        };
+        Ok(Box::pin(async move {
+            HttpResponse {
+                status,
+                headers: vec![],
+                body: body.to_string().into_bytes(),
+            }
+        }))
+    }
+}
+
+fn run_jsonv2(host: &SqlApi) -> Result<Output> {
+    common::run(
+        host,
+        "snowflake_jsonv2",
+        "SELECT N FROM ORDERS",
+        &[
+            ("account_url", URL),
+            ("warehouse", "WH"),
+            ("database", "LAKE"),
+            ("schema", "SALES"),
+            ("role", "ANALYST"),
+        ],
+        Some(Credentials::fake()),
+    )
+}
+
+#[test]
+fn jsonv2_polls_on_the_account_origin() {
+    let host = SqlApi {
+        next: Cell::new(0),
+        failure: false,
+    };
+    let output = run_jsonv2(&host).unwrap();
+    assert_eq!(host.next.get(), 3);
+    let batch = output.one_batch().unwrap();
+    assert_eq!(
+        batch.column(0).as_primitive::<Decimal128Type>().value(0),
+        10_i128.pow(38) - 1
+    );
+}
+
+#[test]
+fn jsonv2_redacts_tokens_in_errors() {
+    let host = SqlApi {
+        next: Cell::new(0),
+        failure: true,
+    };
+    let error = run_jsonv2(&host).unwrap_err();
+    assert!(error.0.contains("390146"));
+    assert!(!error.0.contains(common::TOKEN));
 }
