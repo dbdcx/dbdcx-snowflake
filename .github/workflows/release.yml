@@ -22,7 +22,7 @@ jobs:
             # The run of Build of the commit, which the release waits for
             actions: read
         # The commit of the SDK in MODULE.bazel, update both together
-        uses: dbdcx/dbdc-extension-sdk/.github/workflows/extension.yml@b79ca9be70711ba991de3983bff906cd67bb9f13
+        uses: dbdcx/dbdc-extension-sdk/.github/workflows/extension.yml@072c05a14f14ba8d6c8f8dbfa9366fe7a9794417
         with:
             extension: snowflake
             release: true
