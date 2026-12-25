@@ -18,8 +18,8 @@ use dbdcx::arrow_buffer::Buffer;
 use dbdcx::arrow_ipc::reader::StreamReader;
 use dbdcx::arrow_schema::Schema;
 use dbdcx::functions::{
-    Description, FederationDescription, Function, HostContext, Metadata, MorselGenerator, QualifiedName, Scheduler,
-    Task, Unit, Worker,
+    Description, FederationDescription, Function, HostContext, Metadata, MorselGenerator, QualifiedName, RunContext,
+    TableWork, Unit, Worker,
 };
 use dbdcx::runtime::logging::{self, Level};
 use futures::stream::{self, StreamExt};
@@ -117,7 +117,7 @@ impl<const JSONV2: bool> Function for Query<JSONV2> {
         })
     }
 
-    async fn run(metadata: &Metadata, scheduler: &mut Scheduler) -> Result<(), Error> {
+    async fn run(metadata: &Metadata, scheduler: &mut RunContext) -> Result<(), Error> {
         let sql = metadata.string_argument(0)?;
         let connection = Connection::new(metadata)?;
         // A combined scan has a new SQL statement and result schema, without either source plan.
@@ -145,12 +145,12 @@ impl<const JSONV2: bool> Function for Query<JSONV2> {
         );
         scheduler.estimate(rows);
         let downloads: Downloads = result.into_parts();
-        let task = Task::new(decode)
+        let task = TableWork::new(decode)
             .constant_state(to_json(&planned)?)
             .consumes_morsels(download, to_json(&downloads)?)
             .produces_output()
             .max_workers(MAX_WORKERS);
-        scheduler.schedule_task(task).await?;
+        scheduler.yield_work(task).await?;
         Ok(())
     }
 }

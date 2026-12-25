@@ -10,7 +10,7 @@ use dbdcx::arrow_array::{
 };
 use dbdcx::arrow_buffer::Buffer;
 use dbdcx::arrow_schema::{DataType, SchemaRef};
-use dbdcx::functions::{HostContext, Scheduler, Task, Worker};
+use dbdcx::functions::{HostContext, RunContext, TableWork, Worker};
 use dbdcx::runtime::http::Request;
 use flate2::read::GzDecoder;
 use serde::Deserialize;
@@ -151,7 +151,7 @@ impl Connection {
         Ok(meta.row_type)
     }
 
-    pub async fn run_json(&self, sql: &str, planned: &[Column], scheduler: &mut Scheduler) -> Result<(), Error> {
+    pub async fn run_json(&self, sql: &str, planned: &[Column], scheduler: &mut RunContext) -> Result<(), Error> {
         let bytes = self.submit(select(sql)?, scheduler).await?;
         let result: ResultSet = parse(&bytes)?;
         let (id, first) = (result.statement_handle.clone(), result.data);
@@ -178,10 +178,10 @@ impl Connection {
                     parse::<ResultSet>(&downloaded)?.data
                 }
             };
-            let task = Task::new(decode)
+            let task = TableWork::new(decode)
                 .constant_state(to_json(&(planned, part.row_count, data))?)
                 .produces_output();
-            scheduler.schedule_task(task).await?;
+            scheduler.yield_work(task).await?;
             rows += part.row_count;
         }
         if rows != meta.num_rows {

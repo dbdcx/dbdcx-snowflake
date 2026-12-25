@@ -96,7 +96,7 @@ fn many_rows_become_many_outputs() {
     let mut numbers: Vec<i128> = outputs.iter().flat_map(values).collect();
     numbers.sort();
     assert_eq!(numbers, (0..100_000).collect::<Vec<_>>());
-    assert!(result.run.outputs.len() > 1);
+    assert!(result.outputs().len() > 1);
 }
 
 #[test]

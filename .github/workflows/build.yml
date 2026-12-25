@@ -23,6 +23,6 @@ jobs:
             id-token: write
             attestations: write
         # The commit of the SDK in MODULE.bazel, update both together
-        uses: dbdcx/dbdc-extension-sdk/.github/workflows/extension.yml@7155f974ea495914a595727515173bcca337013d
+        uses: dbdcx/dbdc-extension-sdk/.github/workflows/extension.yml@9b2ee3b12a24085c747eb41e233b61e9ee5b315f
         with:
             extension: snowflake

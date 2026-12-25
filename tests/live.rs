@@ -93,7 +93,7 @@ fn a_large_result_is_downloaded_in_chunks() {
     println!(
         "{} chunks, up to {} at once",
         account.downloads.get(),
-        result.run.max_waiting
+        result.max_waiting()
     );
 }
 

@@ -397,9 +397,9 @@ fn chunks_are_downloaded_in_parallel() {
     );
     assert_eq!(result.progress(), 40_030);
     assert!(
-        result.run.max_waiting <= 10,
+        result.max_waiting() <= 10,
         "at most 10 chunks are in flight: {}",
-        result.run.max_waiting
+        result.max_waiting()
     );
     let chunks = snowflake.requests(STORAGE);
     assert_eq!(chunks.len(), 12, "every chunk is requested once");

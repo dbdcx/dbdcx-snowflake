@@ -49,5 +49,5 @@ pub fn types_survive(run: &dyn Fn(&str) -> Result<Output>) {
 pub fn a_query_without_rows_has_no_output(run: &dyn Fn(&str) -> Result<Output>) {
     let result = run("SELECT 1 AS N WHERE FALSE").unwrap();
     assert_eq!(result.columns(), ["N"]);
-    assert!(result.run.outputs.is_empty());
+    assert!(result.outputs().is_empty());
 }
