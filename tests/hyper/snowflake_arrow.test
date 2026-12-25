@@ -1,0 +1,24 @@
+query tsv NN
+SELECT "ID"::bigint, "PRICE"::text
+FROM snowflake_arrow(
+  'SELECT ID, PRICE FROM ORDERS',
+  '${server}', 'JANE', 'the-access-token', NULL, 'LAKE', 'SALES')
+ORDER BY 1
+----
+1	9.99
+2	0.50
+3	NULL
+
+query tsv NN
+SELECT count(*), sum("N"::bigint)
+FROM snowflake_arrow(
+  'SELECT SEQ4() AS N FROM TABLE(GENERATOR(ROWCOUNT => 100000))',
+  '${server}', 'JANE', 'the-access-token', NULL, 'LAKE', 'SALES')
+----
+100000	4999950000
+
+statement error 42P13 user
+SELECT *
+FROM snowflake_arrow(
+  'SELECT * FROM MISSING',
+  '${server}', 'JANE', 'the-access-token', NULL, 'LAKE', 'SALES')

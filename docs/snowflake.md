@@ -154,7 +154,7 @@ Only the fakesnow and opt-in live tests use the HTTP client.
   and the locked packages and starts the server.
 - `browser_test_chromium`, `browser_test_firefox` and `browser_test_webkit` query fakesnow from a browser, on the
   browser test host of the SDK. WebKit needs libraries of the system, see `install-webkit-libraries` in the SDK.
-- `hyper_test_chromium` runs SQL on the extension in Hyper ([tests/hyper.mjs](../tests/hyper.mjs)), with the hyperdb-wasm
+- `hyper_test_chromium` runs SQL on the extension in Hyper ([tests/hyper](../tests/hyper)), with the hyperdb-wasm
   of the SDK.
 - `query_test` has scripted responses for what fakesnow does not do: chunks, slow queries, broken results.
 - `live_test` queries a Snowflake account. It runs only on request, uses the warehouse of the user and creates nothing:

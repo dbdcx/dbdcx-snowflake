@@ -75,7 +75,7 @@ dbdcx_browser_test(
 # SQL on the extension in Hyper: hyper_test_chromium
 dbdcx_hyper_test(
     name = "hyper_test",
-    srcs = ["tests/hyper.mjs"],
+    srcs = glob(["tests/hyper/*.test"]),
     extension = ":snowflake",
     server = "//tests/fakesnow:server",
 )
