@@ -1,4 +1,4 @@
-load("@dbdcx//bazel:defs.bzl", "clippy_test", "dbdcx_browser_test", "dbdcx_rust", "rustfmt_test")
+load("@dbdcx//bazel:defs.bzl", "clippy_test", "dbdcx_browser_test", "dbdcx_hyper_test", "dbdcx_rust", "rustfmt_test")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
 exports_files([
@@ -68,6 +68,14 @@ rust_test(
 dbdcx_browser_test(
     name = "browser_test",
     srcs = ["tests/browser.mjs"],
+    extension = ":snowflake",
+    server = "//tests/fakesnow:server",
+)
+
+# SQL on the extension in Hyper: hyper_test_chromium
+dbdcx_hyper_test(
+    name = "hyper_test",
+    srcs = ["tests/hyper.mjs"],
     extension = ":snowflake",
     server = "//tests/fakesnow:server",
 )
