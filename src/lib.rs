@@ -19,7 +19,7 @@ use dbdcx::arrow_ipc::reader::StreamReader;
 use dbdcx::arrow_schema::Schema;
 use dbdcx::functions::{
     Description, FederationDescription, Function, HostContext, Metadata, MorselGenerator, QualifiedName, RunContext,
-    TableWork, Unit, Worker,
+    Unit, Work, Worker,
 };
 use dbdcx::runtime::logging::{self, Level};
 use futures::stream::{self, StreamExt};
@@ -145,7 +145,7 @@ impl<const JSONV2: bool> Function for Query<JSONV2> {
         );
         scheduler.estimate(rows);
         let downloads: Downloads = result.into_parts();
-        let task = TableWork::new(decode)
+        let task = Work::new(decode)
             .constant_state(to_json(&planned)?)
             .consumes_morsels(download, to_json(&downloads)?)
             .produces_output()

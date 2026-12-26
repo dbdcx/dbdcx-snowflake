@@ -10,7 +10,7 @@ use dbdcx::arrow_array::{
 };
 use dbdcx::arrow_buffer::Buffer;
 use dbdcx::arrow_schema::{DataType, SchemaRef};
-use dbdcx::functions::{HostContext, RunContext, TableWork, Worker};
+use dbdcx::functions::{HostContext, RunContext, Work, Worker};
 use dbdcx::runtime::http::Request;
 use flate2::read::GzDecoder;
 use serde::Deserialize;
@@ -178,7 +178,7 @@ impl Connection {
                     parse::<ResultSet>(&downloaded)?.data
                 }
             };
-            let task = TableWork::new(decode)
+            let task = Work::new(decode)
                 .constant_state(to_json(&(planned, part.row_count, data))?)
                 .produces_output();
             scheduler.yield_work(task).await?;
