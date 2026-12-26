@@ -151,15 +151,15 @@ impl Connection {
         Ok(meta.row_type)
     }
 
-    pub async fn run_json(&self, sql: &str, planned: &[Column], scheduler: &mut RunContext) -> Result<(), Error> {
-        let bytes = self.submit(select(sql)?, scheduler).await?;
+    pub async fn run_json(&self, sql: &str, planned: &[Column], cx: &mut RunContext) -> Result<(), Error> {
+        let bytes = self.submit(select(sql)?, cx).await?;
         let result: ResultSet = parse(&bytes)?;
         let (id, first) = (result.statement_handle.clone(), result.data);
         let meta = metadata(result)?;
         if meta.row_type != planned {
             return Err(Error::new("the columns of the query changed since it was planned"));
         }
-        scheduler.estimate(meta.num_rows);
+        cx.estimate(meta.num_rows);
         if meta.partition_info.is_empty() && first.get().trim() != "[]" {
             return Err(Error::new("missing SQL API partition metadata"));
         }
@@ -170,7 +170,7 @@ impl Connection {
                 first
             } else {
                 let request = self.sql_request(&format!("/{}?partition={index}", handle(id.as_deref())?));
-                downloaded = self.fetch_json(request, scheduler).await?;
+                downloaded = self.fetch_json(request, cx).await?;
                 // Subsequent partitions carry just the rows or an envelope without result metadata.
                 if downloaded.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'[') {
                     parse::<&RawValue>(&downloaded)?
@@ -181,7 +181,7 @@ impl Connection {
             let task = Work::new(decode)
                 .constant_state(to_json(&(planned, part.row_count, data))?)
                 .produces_output();
-            scheduler.yield_work(task).await?;
+            cx.yield_work(task).await?;
             rows += part.row_count;
         }
         if rows != meta.num_rows {

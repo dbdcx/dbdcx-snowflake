@@ -117,7 +117,7 @@ impl<const JSONV2: bool> Function for Query<JSONV2> {
         })
     }
 
-    async fn run(metadata: &Metadata, scheduler: &mut RunContext) -> Result<(), Error> {
+    async fn run(metadata: &Metadata, cx: &mut RunContext) -> Result<(), Error> {
         let sql = metadata.string_argument(0)?;
         let connection = Connection::new(metadata)?;
         // A combined scan has a new SQL statement and result schema, without either source plan.
@@ -125,15 +125,15 @@ impl<const JSONV2: bool> Function for Query<JSONV2> {
             Some(plan) => from_json(plan)?,
             None => {
                 let bytes = metadata.result_schema().ok_or("the call was not planned")?;
-                let columns = connection.describe::<JSONV2>(&sql, scheduler).await?;
+                let columns = connection.describe::<JSONV2>(&sql, cx).await?;
                 check_result_schema(bytes, &columns)?;
                 columns
             }
         };
         if JSONV2 {
-            return connection.run_json(&sql, &planned, scheduler).await;
+            return connection.run_json(&sql, &planned, cx).await;
         }
-        let result = connection.query(&sql, scheduler).await?;
+        let result = connection.query(&sql, cx).await?;
         if result.columns != planned {
             return Err(Error::new("the columns of the query changed since it was planned"));
         }
@@ -143,14 +143,14 @@ impl<const JSONV2: bool> Function for Query<JSONV2> {
             "query-done",
             json!({"parts": result.part_rows.len(), "rows": rows}),
         );
-        scheduler.estimate(rows);
+        cx.estimate(rows);
         let downloads: Downloads = result.into_parts();
         let task = Work::new(decode)
             .constant_state(to_json(&planned)?)
             .consumes_morsels(download, to_json(&downloads)?)
             .produces_output()
             .max_workers(MAX_WORKERS);
-        scheduler.yield_work(task).await?;
+        cx.yield_work(task).await?;
         Ok(())
     }
 }
