@@ -235,7 +235,7 @@ async fn decode(state: &Buffer, worker: &mut Worker) -> Result<Vec<u8>, Error> {
         if remaining.is_empty() || rows.len() * columns.len() >= 32768 || rows.len() >= crate::OUTPUT_ROWS {
             let batch = batch(&schema, &rows)?;
             rows.clear();
-            worker.emit_rows(&batch).await?;
+            worker.yield_rows(&batch).await?;
             worker.progress(batch.num_rows() as u64);
         }
     }
