@@ -17,24 +17,32 @@ functions:
     parameters:
       - name: sql
         type: varchar
+        description: The SELECT statement.
       - name: account_url
         type: varchar
+        description: The URL of the account, e.g. https://myorg-myaccount.snowflakecomputing.com.
       - name: user
         type: varchar
+        description: The name that the user logs in with.
       - name: token
         type: varchar
+        description: A programmatic access token of the user. Hosts may show it.
       - name: warehouse
         type: varchar
         optional: true
+        description: The warehouse of the session. Without it, or if it is empty, that of the user.
       - name: database
         type: varchar
         optional: true
+        description: The database of the session. Without it, or if it is empty, that of the user.
       - name: schema
         type: varchar
         optional: true
+        description: The schema of the session. Without it, or if it is empty, that of the user.
       - name: role
         type: varchar
         optional: true
+        description: The role of the session. Without it, or if it is empty, that of the user.
   - name: snowflake_jsonv2
     kind: table
     description: >
@@ -43,24 +51,32 @@ functions:
     parameters:
       - name: sql
         type: varchar
+        description: The SELECT statement.
       - name: account_url
         type: varchar
+        description: The URL of the account, e.g. https://myorg-myaccount.snowflakecomputing.com.
       - name: user
         type: varchar
+        description: The name that the user logs in with.
       - name: token
         type: varchar
+        description: A programmatic access token of the user. Hosts may show it.
       - name: warehouse
         type: varchar
         optional: true
+        description: The warehouse of the session. Without it, or if it is empty, that of the user.
       - name: database
         type: varchar
         optional: true
+        description: The database of the session. Without it, or if it is empty, that of the user.
       - name: schema
         type: varchar
         optional: true
+        description: The schema of the session. Without it, or if it is empty, that of the user.
       - name: role
         type: varchar
         optional: true
+        description: The role of the session. Without it, or if it is empty, that of the user.
 
 examples:
   - title: Query a sample table

@@ -5,7 +5,7 @@ module(name = "dbdcx_snowflake")
 bazel_dep(name = "dbdcx", version = "0.1.0")
 git_override(
     module_name = "dbdcx",
-    commit = "924cd7069f26268f52c6ef5e509381bf4211b991",
+    commit = "e2fa46c3f42d397f1f97098b23a0d6fd1ced8dca",
     remote = "https://github.com/dbdcx/dbdc-extension-sdk.git",
 )
 
